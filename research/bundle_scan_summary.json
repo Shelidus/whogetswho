@@ -1,0 +1,271 @@
+{
+  "scannedAt": "2026-12-19T13:19:11.146Z",
+  "pageInfo": {
+    "/": {
+      "status": 200,
+      "finalUrl": "/",
+      "title": "Drawnames India | Wish Lists, Secret Santa, Gift Finder&#xD;&#xA;",
+      "jsCount": 1,
+      "styles": 0,
+      "inlineConfig": false
+    },
+    "/secret-santa-generator": {
+      "status": 200,
+      "finalUrl": "/secret-santa-generator",
+      "title": "Secret Santa Generator - For hassle-free fun | Drawnames India",
+      "jsCount": 6,
+      "styles": 4,
+      "inlineConfig": true
+    },
+    "/new-celebration": {
+      "status": 200,
+      "finalUrl": "/new-celebration",
+      "title": "Create a new celebration",
+      "jsCount": 3,
+      "styles": 1,
+      "inlineConfig": true
+    },
+    "/retrieve": {
+      "status": 200,
+      "finalUrl": "/retrieve",
+      "title": "Drawnames India | Wish Lists, Secret Santa, Gift Finder&#xD;&#xA;",
+      "jsCount": 5,
+      "styles": 9,
+      "inlineConfig": true
+    },
+    "/retrieve-last-year": {
+      "status": 200,
+      "finalUrl": "/retrieve-last-year",
+      "title": "Drawnames India | Wish Lists, Secret Santa, Gift Finder&#xD;&#xA;",
+      "jsCount": 5,
+      "styles": 9,
+      "inlineConfig": true
+    },
+    "/my-wish-lists": {
+      "status": 200,
+      "finalUrl": "/my-wish-lists",
+      "title": "Wish lists",
+      "jsCount": 5,
+      "styles": 9,
+      "inlineConfig": true
+    },
+    "/my-wish-lists/create": {
+      "status": 200,
+      "finalUrl": "/my-wish-lists/create",
+      "title": "Create a wish list",
+      "jsCount": 6,
+      "styles": 3,
+      "inlineConfig": true
+    },
+    "/how-to-draw-names": {
+      "status": 200,
+      "finalUrl": "/how-to-draw-names",
+      "title": "How to draw names online easily | drawnames India",
+      "jsCount": 0,
+      "styles": 0,
+      "inlineConfig": false
+    },
+    "/faq": {
+      "status": 200,
+      "finalUrl": "/faq",
+      "title": "FAQ",
+      "jsCount": 6,
+      "styles": 2,
+      "inlineConfig": true
+    },
+    "/secret-santa-organiser": {
+      "status": 200,
+      "finalUrl": "/secret-santa-organiser",
+      "title": "Secret Santa Organiser - made simple | drawnames India",
+      "jsCount": 0,
+      "styles": 0,
+      "inlineConfig": false
+    },
+    "/online-secret-santa": {
+      "status": 200,
+      "finalUrl": "/online-secret-santa",
+      "title": "Secret Santa Online made simple | drawnames India",
+      "jsCount": 0,
+      "styles": 0,
+      "inlineConfig": false
+    },
+    "/gift-finder": {
+      "status": 200,
+      "finalUrl": "/gift-finder",
+      "title": "All gifts - Gift finder",
+      "jsCount": 9,
+      "styles": 15,
+      "inlineConfig": true
+    },
+    "/account/sign-in": {
+      "status": 200,
+      "finalUrl": "/account/sign-in",
+      "title": "Sign in or create account",
+      "jsCount": 5,
+      "styles": 9,
+      "inlineConfig": true
+    },
+    "/secret-santa": {
+      "status": 200,
+      "finalUrl": "/secret-santa",
+      "title": "Secret Santa - fun for everyone | drawnames India",
+      "jsCount": 0,
+      "styles": 0,
+      "inlineConfig": false
+    },
+    "/holiday-calendar": {
+      "status": 200,
+      "finalUrl": "/holiday-calendar",
+      "title": "Holiday Calendar",
+      "jsCount": 0,
+      "styles": 0,
+      "inlineConfig": false
+    },
+    "/friend/my-friends": {
+      "status": 200,
+      "finalUrl": "/account/sign-in?redirectTo=%2Ffriend%2Fmy-friends",
+      "title": "Sign in or create account",
+      "jsCount": 5,
+      "styles": 9,
+      "inlineConfig": true
+    },
+    "/press": {
+      "status": 200,
+      "finalUrl": "/press",
+      "title": "Press Support",
+      "jsCount": 0,
+      "styles": 0,
+      "inlineConfig": false
+    }
+  },
+  "assetCount": 22,
+  "assetBytesTotal": 462539,
+  "fileHits": {
+    "drawMembers": 2,
+    "publicTimecode": 1,
+    "publicOrganiserId": 1,
+    "lottery/": 1,
+    "Lottery/": 2,
+    "excludesType": 1,
+    "drawNames": 1,
+    "assign": 1,
+    "api/account": 1,
+    "wishlist": 4,
+    "WishList": 1
+  },
+  "endpoints": [
+    "/Lottery/Add",
+    "/Lottery/AddBudget",
+    "/Lottery/AddDetails",
+    "/Lottery/AddEvent",
+    "/Lottery/AddEventDate",
+    "/Lottery/AddExcludes",
+    "/Lottery/AddMessage",
+    "/Lottery/AddNames",
+    "/Lottery/AddOtpCode",
+    "/Redirect/ToExternal/?uri=",
+    "/api/account/check-profile",
+    "/api/helpdesk/feedback",
+    "/api/helpdesk/question",
+    "/lottery/add/finished",
+    "/lottery/checkdetails",
+    "/lottery/checkdetails/",
+    "/lottery/checkexcludes",
+    "/lottery/checkgroupname",
+    "/lottery/checkmessage",
+    "/lottery/checknames",
+    "/lottery/checkorganiser",
+    "/lottery/confirmcelebrationreusemessageviewed"
+  ],
+  "routes": [],
+  "files": [
+    {
+      "url": "https://staticap-cdn.drawnames.com/Scripts/dn-carousel.min.js",
+      "bytes": 2084
+    },
+    {
+      "url": "https://staticap-cdn.drawnames.com/dist/assets/CiGTu-1u_K3DHOOC.js",
+      "bytes": 23785
+    },
+    {
+      "url": "https://staticap-cdn.drawnames.com/dist/assets/DgeiasRDlXTql1KS2.js",
+      "bytes": 3152
+    },
+    {
+      "url": "https://staticap-cdn.drawnames.com/dist/assets/BYBO1YwNnkzMKuFr2.js",
+      "bytes": 158649
+    },
+    {
+      "url": "https://staticap-cdn.drawnames.com/dist/assets/BkR68O7WxMChD-Gg.js",
+      "bytes": 20832
+    },
+    {
+      "url": "https://staticap-cdn.drawnames.com/dist/assets/CwJXB2UYD--qZ9oI.js",
+      "bytes": 1217
+    },
+    {
+      "url": "https://staticap-cdn.drawnames.com/dist/assets/Cw9P5RFMm07qPOf_2.js",
+      "bytes": 5100
+    },
+    {
+      "url": "https://staticap-cdn.drawnames.com/dist/assets/Dgrj0_JJlvOFGlH42.js",
+      "bytes": 1153
+    },
+    {
+      "url": "https://staticap-cdn.drawnames.com/dist/assets/bR1c286OmU1wsATi.js",
+      "bytes": 1209
+    },
+    {
+      "url": "https://staticap-cdn.drawnames.com/dist/assets/BXBSirk2r-EFDIz0.js",
+      "bytes": 8489
+    },
+    {
+      "url": "https://staticap-cdn.drawnames.com/dist/assets/DTymlrVmCopyoWGT.js",
+      "bytes": 10120
+    },
+    {
+      "url": "https://staticap-cdn.drawnames.com/dist/assets/DaFexN_fqCUapQbM.js",
+      "bytes": 1875
+    },
+    {
+      "url": "https://staticap-cdn.drawnames.com/dist/assets/Bf_Ixlj9n4gWWXvM.js",
+      "bytes": 858
+    },
+    {
+      "url": "https://staticap-cdn.drawnames.com/dist/assets/lnEmP7gCvQLYV4Qy2.js",
+      "bytes": 10149
+    },
+    {
+      "url": "https://staticap-cdn.drawnames.com/dist/assets/CyuzqnbwK0iP5ssV2.js",
+      "bytes": 826
+    },
+    {
+      "url": "https://staticap-cdn.drawnames.com/dist/assets/BNc0BeJPvqk03mBA.js",
+      "bytes": 2471
+    },
+    {
+      "url": "https://staticap-cdn.drawnames.com/dist/assets/DM43VpOApxJWv_kG2.js",
+      "bytes": 19314
+    },
+    {
+      "url": "https://staticap-cdn.drawnames.com/dist/assets/CyxK5nxuKInhP2V_.js",
+      "bytes": 177668
+    },
+    {
+      "url": "https://staticap-cdn.drawnames.com/dist/assets/DXsTKkKRubFpfE-I.js",
+      "bytes": 9948
+    },
+    {
+      "url": "https://staticap-cdn.drawnames.com/dist/assets/DykmEFpsNtxnLWrT.js",
+      "bytes": 1518
+    },
+    {
+      "url": "https://staticap-cdn.drawnames.com/dist/assets/yIOBcJs3fJbMtgcL.js",
+      "bytes": 2036
+    },
+    {
+      "url": "https://staticap-cdn.drawnames.com/dist/assets/BlGfHSNvKw9BgoXV.js",
+      "bytes": 86
+    }
+  ]
+}

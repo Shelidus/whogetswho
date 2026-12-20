@@ -1,0 +1,172 @@
+﻿{
+  "url": "https://www.drawnames.in/my-wish-lists/create?step=naming",
+  "title": "Create a wish list",
+  "lang": "en-IN",
+  "metaDescription": null,
+  "canonical": "https://www.drawnames.in/my-wish-lists/create",
+  "headings": [
+    "H1: Create a wish list",
+    "H2: What is this wish list called?"
+  ],
+  "mainText": "Create a wish list Create a wish list and share it with your friends, family, classmates, or colleagues. What is this wish list called?",
+  "bodyTail": "Create a wish list Create a wish list and share it with your friends, family, classmates, or colleagues. What is this wish list called? English αñ╣αñ┐αñ¿αÑìαñªαÑÇ Secret Santa Generator Secret Santa Online Holiday Calendar Gift Finder Secret Santa FAQ How does it work? Privacy Press Secret Santa Organiser The Drawnames Secret Santa App is available for iPhone and Android. ┬⌐ 2001-2026 Drawnames Create a new celebration Create a wish list Celebrations Wish lists Friends Gift Finder Sign in or create account",
+  "forms": [],
+  "inputs": [
+    {
+      "tag": "INPUT",
+      "type": "text",
+      "id": "name",
+      "name": "",
+      "placeholder": "Enter a name...",
+      "checked": false,
+      "value": "My wish list"
+    },
+    {
+      "tag": "INPUT",
+      "type": "button",
+      "id": "",
+      "name": "",
+      "placeholder": "",
+      "checked": false,
+      "value": "Continue"
+    }
+  ],
+  "buttons": [
+    {
+      "tag": "BUTTON",
+      "type": "submit",
+      "id": "",
+      "text": "Menu",
+      "dataTestId": null
+    },
+    {
+      "tag": "INPUT",
+      "type": "button",
+      "id": "",
+      "text": "Continue",
+      "dataTestId": null
+    }
+  ],
+  "links": [
+    {
+      "text": "Drawnames India | Wish Lists, Secret Santa, Gift Finder",
+      "href": "/"
+    },
+    {
+      "text": "αñ╣αñ┐αñ¿αÑìαñªαÑÇ",
+      "href": "/my-wish-lists/create?LId=ctGVHofHas3PnYpxCHVjlQ-"
+    },
+    {
+      "text": "Secret Santa Generator",
+      "href": "/secret-santa-generator"
+    },
+    {
+      "text": "Secret Santa Online",
+      "href": "/online-secret-santa"
+    },
+    {
+      "text": "Holiday Calendar",
+      "href": "/holiday-calendar"
+    },
+    {
+      "text": "Gift Finder",
+      "href": "/gift-finder"
+    },
+    {
+      "text": "Secret Santa",
+      "href": "/secret-santa"
+    },
+    {
+      "text": "FAQ",
+      "href": "/faq"
+    },
+    {
+      "text": "How does it work?",
+      "href": "/how-to-draw-names"
+    },
+    {
+      "text": "Privacy",
+      "href": "/privacy-and-terms-of-service"
+    },
+    {
+      "text": "Press",
+      "href": "/press"
+    },
+    {
+      "text": "Secret Santa Organiser",
+      "href": "/secret-santa-organiser"
+    },
+    {
+      "text": "",
+      "href": "https://www.facebook.com/drawnamesin-173736330849928"
+    },
+    {
+      "text": "",
+      "href": "https://www.youtube.com/@drawnamesuk"
+    },
+    {
+      "text": "",
+      "href": "/Redirect/To?uri=https%3A%2F%2Fapps.apple.com%2Fin%2Fapp%2Fdrawnames-secret-santa-app%2Fid932002377"
+    },
+    {
+      "text": "",
+      "href": "/Redirect/To?uri=https%3A%2F%2Fplay.google.com%2Fstore%2Fapps%2Fdetails%3Fid%3Dcom.meetrixonline.drawnames%26hl%3Den_IN"
+    },
+    {
+      "text": "Create a new celebration",
+      "href": "/new-celebration"
+    },
+    {
+      "text": "Create a wish list",
+      "href": "/my-wish-lists/create"
+    },
+    {
+      "text": "Celebrations",
+      "href": "/retrieve"
+    },
+    {
+      "text": "Wish lists",
+      "href": "/my-wish-lists"
+    },
+    {
+      "text": "Friends",
+      "href": "/friend/my-friends"
+    },
+    {
+      "text": "Sign in or create account",
+      "href": "/account/sign-in"
+    }
+  ],
+  "cfgSummary": {
+    "wishlistEvent": 2,
+    "title": null,
+    "introduction": null,
+    "googleClientId": "888392720776-m28sc9e6akr3imu3thsgev3a15ssalpn.apps.googleusercontent.com",
+    "facebookClientId": "174029314086135",
+    "loggedIn": false,
+    "validLotteryContext": false,
+    "hasLinkedLotteryWishlist": false,
+    "linkedLotteryWishlistName": null,
+    "genderList": "[array 3]",
+    "submitCheckEmailAction": "/EventWishlist/CheckEmail",
+    "submitLoginAction": "/Account/CheckLogin",
+    "submitCheckNameAction": "/EventWishlist/CheckWishlistName",
+    "submitAddWishlistAction": "/EventWishlist/AddWishlist",
+    "logStepUrl": "/my-wish-lists/create",
+    "wishlistGender": null,
+    "wishlistAge": null,
+    "defaultWishlistName": "My wish list",
+    "groupName": null,
+    "publicMemberId": null,
+    "publicMemberTimecode": null,
+    "savedToastMessage": null,
+    "urls": {},
+    "enums": {},
+    "analyticsLogUrl": "https://www.drawnames.in/eventwishlist/add/userdetermined",
+    "analyticsLogPath": "eventwishlist/add/userdetermined",
+    "analyticsLogTitle": "EventWishlist/Add/UserDetermined",
+    "gtmBaseId": "eventwishlist-add-userdetermined",
+    "altTheme": "summer",
+    "altThemeColor": "255, 194, 116"
+  }
+}

@@ -1,0 +1,35 @@
+{
+  "checkedAt": "2026-12-19T17:38:27.373Z",
+  "faq": {
+    "path": "/faq",
+    "status": 200,
+    "title": "FAQ",
+    "h1": null,
+    "hasModelConfig": false,
+    "configKeys": [],
+    "configKeyCount": 0,
+    "redactedUrls": {},
+    "headingsSample": [
+      "Cookies",
+      "Oops, JavaScript is turned off"
+    ],
+    "hasAiFaq": false,
+    "htmlBytes": 111157
+  },
+  "giftFinder": {
+    "path": "/gift-finder",
+    "status": 200,
+    "title": "All gifts - Gift finder",
+    "h1": null,
+    "hasModelConfig": false,
+    "configKeys": [],
+    "configKeyCount": 0,
+    "redactedUrls": {},
+    "headingsSample": [
+      "Cookies",
+      "Oops, JavaScript is turned off"
+    ],
+    "hasAiFaq": false,
+    "htmlBytes": 115188
+  }
+}

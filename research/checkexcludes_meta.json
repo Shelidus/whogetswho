@@ -1,0 +1,155 @@
+﻿[
+  {
+    "url": "/lottery/checkexcludes",
+    "status": 200,
+    "topKeys": [
+      "lottery"
+    ],
+    "members": [
+      {
+        "name": "REA Organizer",
+        "possibleExcludes": [],
+        "excludes": [
+          {
+            "id": "f7ec24e3-5cf5-4f54-9ea1-aef8b04b2099",
+            "excludeType": 1
+          }
+        ]
+      },
+      {
+        "name": "Alice Test",
+        "possibleExcludes": [],
+        "excludes": [
+          {
+            "id": "f3e3b50e-2aef-4df6-9dca-266af66bbe76",
+            "excludeType": 1
+          }
+        ]
+      },
+      {
+        "name": "Bob Test",
+        "possibleExcludes": [],
+        "excludes": []
+      },
+      {
+        "name": "Carol Test",
+        "possibleExcludes": [],
+        "excludes": []
+      }
+    ],
+    "hasError": false,
+    "errorExcludes": null,
+    "excludesType": 2,
+    "resLen": 3768
+  },
+  {
+    "url": "/lottery/checkexcludes",
+    "status": 200,
+    "topKeys": [
+      "lottery"
+    ],
+    "members": [
+      {
+        "name": "REA Organizer",
+        "possibleExcludes": [],
+        "excludes": [
+          {
+            "id": "f7ec24e3-5cf5-4f54-9ea1-aef8b04b2099",
+            "excludeType": 1
+          }
+        ]
+      },
+      {
+        "name": "Alice Test",
+        "possibleExcludes": [],
+        "excludes": [
+          {
+            "id": "f3e3b50e-2aef-4df6-9dca-266af66bbe76",
+            "excludeType": 1
+          }
+        ]
+      },
+      {
+        "name": "Bob Test",
+        "possibleExcludes": [],
+        "excludes": []
+      },
+      {
+        "name": "Carol Test",
+        "possibleExcludes": [],
+        "excludes": []
+      }
+    ],
+    "hasError": false,
+    "errorExcludes": null,
+    "excludesType": 2,
+    "resLen": 3768
+  },
+  {
+    "url": "/lottery/checkexcludes",
+    "status": 200,
+    "topKeys": [
+      "lottery"
+    ],
+    "members": [
+      {
+        "name": "REA Organizer",
+        "possibleExcludes": [],
+        "excludes": [
+          {
+            "id": "f7ec24e3-5cf5-4f54-9ea1-aef8b04b2099",
+            "excludeType": 1
+          }
+        ]
+      },
+      {
+        "name": "Alice Test",
+        "possibleExcludes": [],
+        "excludes": [
+          {
+            "id": "f3e3b50e-2aef-4df6-9dca-266af66bbe76",
+            "excludeType": 1
+          }
+        ]
+      },
+      {
+        "name": "Bob Test",
+        "possibleExcludes": [],
+        "excludes": []
+      },
+      {
+        "name": "Carol Test",
+        "possibleExcludes": [],
+        "excludes": []
+      }
+    ],
+    "hasError": false,
+    "errorExcludes": null,
+    "excludesType": 2,
+    "resLen": 3768
+  },
+  {
+    "url": "/Lottery/AddEvent",
+    "status": 204,
+    "topKeys": null,
+    "topPossibleExcludes": null,
+    "members": [],
+    "resLen": 0
+  },
+  {
+    "url": "/Lottery/AddEvent",
+    "status": 204,
+    "topKeys": null,
+    "topPossibleExcludes": null,
+    "members": [],
+    "resLen": 0
+  },
+  {
+    "url": "/Lottery/AddEvent",
+    "status": 204,
+    "topKeys": null,
+    "topPossibleExcludes": null,
+    "members": [],
+    "resLen": 0
+  }
+]

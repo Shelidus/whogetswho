@@ -1,0 +1,760 @@
+{
+  "/make-wish-lists": {
+    "status": 200,
+    "location": null,
+    "title": "Share wish lists",
+    "modelConfig": true,
+    "configKeys": [
+      "minGroupSize",
+      "maxGroupSize",
+      "intervalExtraMembers",
+      "messageMaxTextLength",
+      "currencySymbolList",
+      "showImport",
+      "currencyBudgetList",
+      "budgetList",
+      "selectedEvents",
+      "isLoggedIn",
+      "canSelectEvent",
+      "isFeatureAllowExcludingOrganizerEnabled",
+      "datePickerLocale",
+      "archivedLotteryNotification",
+      "inviteLater",
+      "otp",
+      "webtexts",
+      "urls",
+      "enums",
+      "analyticsLogUrl",
+      "analyticsLogPath",
+      "analyticsLogTitle",
+      "gtmBaseId",
+      "statichost",
+      "altTheme",
+      "altThemeColor"
+    ],
+    "urlKeys": [
+      "AddLotteryWishlistGroup"
+    ],
+    "urls": {
+      "AddLotteryWishlistGroup": "/make-wish-lists"
+    },
+    "wishUrlKeys": [],
+    "wishUrls": {},
+    "summary": {
+      "minGroupSize": 3,
+      "maxGroupSize": 500,
+      "intervalExtraMembers": 3,
+      "messageMaxTextLength": 2048,
+      "currencySymbolList": "[omitted 1]",
+      "showImport": false,
+      "currencyBudgetList": "[omitted object]",
+      "budgetList": "[omitted 19]",
+      "selectedEvents": "[omitted 11]",
+      "isLoggedIn": false,
+      "canSelectEvent": true,
+      "isFeatureAllowExcludingOrganizerEnabled": true,
+      "datePickerLocale": {
+        "days": [
+          "Sunday",
+          "Monday",
+          "Tuesday",
+          "Wednesday",
+          "Thursday",
+          "Friday",
+          "Saturday"
+        ],
+        "daysShort": [
+          "Sun",
+          "Mon",
+          "Tue",
+          "Wed",
+          "Thu",
+          "Fri",
+          "Sat"
+        ],
+        "daysMin": [
+          "Su",
+          "Mo",
+          "Tu",
+          "We",
+          "Th",
+          "Fr",
+          "Sa"
+        ],
+        "months": [
+          "January",
+          "February",
+          "March",
+          "April",
+          "May",
+          "June",
+          "July",
+          "August",
+          "September",
+          "October",
+          "November",
+          "December"
+        ],
+        "monthsShort": [
+          "Jan",
+          "Feb",
+          "Mar",
+          "Apr",
+          "May",
+          "Jun",
+          "Jul",
+          "Aug",
+          "Sep",
+          "Oct",
+          "Nov",
+          "Dec"
+        ],
+        "today": "Today",
+        "clear": "Clear",
+        "dateFormat": "EEEE, d MMMM, yyyy",
+        "timeFormat": "hh:mm aa",
+        "firstDay": 0
+      },
+      "archivedLotteryNotification": null,
+      "inviteLater": false,
+      "otp": {
+        "requestUrl": "/api/account/otp/create/email/",
+        "requestByIdUrl": "/api/account/otp/create/{0}",
+        "verifyUrl": "/api/account/otp/verify/"
+      },
+      "webtexts": "[omitted object]",
+      "urls": {
+        "AddLotteryWishlistGroup": "/make-wish-lists"
+      },
+      "enums": {
+        "lotteryType": {
+          "General": 1,
+          "Sinterklaas": 2,
+          "Kerst": 3,
+          "Open": 10,
+          "WishlistGroup": 11
+        },
+        "excludeOption": {
+          "Unknown": 0,
+          "PreviousDraw": 1,
+          "SetExcludes": 2,
+          "NoExcludes": 3
+        },
+        "invitationType": {
+          "Email": 0,
+          "Openlink": 1,
+          "WhatsApp": 2,
+          "Messenger": 3,
+          "TextMessage": 4
+        }
+      },
+      "analyticsLogUrl": "https://www.drawnames.in/lottery/addwishlistgroup",
+      "analyticsLogPath": "lottery/addwishlistgroup",
+      "analyticsLogTitle": null,
+      "gtmBaseId": "lottery-addwishlistgroup",
+      "statichost": "https://staticap-cdn.drawnames.com/",
+      "altTheme": "summer",
+      "altThemeColor": "255, 194, 116"
+    }
+  },
+  "/account/my-groups": {
+    "status": 302,
+    "location": "/account/sign-in",
+    "title": "",
+    "modelConfig": false,
+    "parseErr": null,
+    "alt": null,
+    "bytes": 0
+  },
+  "/retrieve-last-year": {
+    "status": 200,
+    "location": null,
+    "title": "Drawnames India | Wish Lists, Secret Santa, Gift Finder&#xD;&#xA;",
+    "modelConfig": true,
+    "configKeys": [
+      "title",
+      "introductionSegments",
+      "otpTitle",
+      "otpIntroduction",
+      "focusOn",
+      "submitText",
+      "submitAction",
+      "canRepeatPassword",
+      "canNavigateForgotPassword",
+      "canNavigateAddAccount",
+      "isEmailReadonly",
+      "googleClientId",
+      "facebookClientId",
+      "redirectToUrl",
+      "mode",
+      "showInlineLabels",
+      "continuationUrl",
+      "otp",
+      "webtexts",
+      "urls",
+      "enums",
+      "analyticsLogUrl",
+      "analyticsLogPath",
+      "analyticsLogTitle",
+      "gtmBaseId",
+      "statichost",
+      "altTheme",
+      "altThemeColor"
+    ],
+    "urlKeys": [
+      "CheckCredentials"
+    ],
+    "urls": {
+      "CheckCredentials": "/Account/CheckCredentials"
+    },
+    "wishUrlKeys": [],
+    "wishUrls": {},
+    "summary": {
+      "title": "Reuse your 2025 celebration",
+      "introductionSegments": [
+        "Enter your email to receive a code to access your previous celebrations.",
+        "Exclude last year’s draw so everyone gets a new name and the surprise stays intact. The same members are added automatically."
+      ],
+      "otpTitle": null,
+      "otpIntroduction": "We sent a code to <strong>{0}</strong>. Enter it within 15 minutes to access your previous celebrations.",
+      "focusOn": "email",
+      "submitText": 0,
+      "submitAction": "/Account/CheckLogin",
+      "canRepeatPassword": false,
+      "canNavigateForgotPassword": true,
+      "canNavigateAddAccount": true,
+      "isEmailReadonly": false,
+      "googleClientId": "888392720776-m28sc9e6akr3imu3thsgev3a15ssalpn.apps.googleusercontent.com",
+      "facebookClientId": "174029314086135",
+      "redirectToUrl": null,
+      "mode": null,
+      "showInlineLabels": true,
+      "continuationUrl": "/retrieve-last-year",
+      "otp": {
+        "requestUrl": "/api/account/otp/create/email/",
+        "requestByIdUrl": "/api/account/otp/create/{0}",
+        "verifyUrl": "/api/account/otp/verify/"
+      },
+      "webtexts": "[omitted object]",
+      "urls": {
+        "CheckCredentials": "/Account/CheckCredentials"
+      },
+      "enums": {},
+      "analyticsLogUrl": null,
+      "analyticsLogPath": null,
+      "analyticsLogTitle": null,
+      "gtmBaseId": "",
+      "statichost": "https://staticap-cdn.drawnames.com/",
+      "altTheme": "summer",
+      "altThemeColor": "255, 194, 116"
+    }
+  },
+  "/my-wish-lists/edit": {
+    "status": 200,
+    "location": null,
+    "title": "Wish lists",
+    "modelConfig": true,
+    "configKeys": [
+      "title",
+      "introductionSegments",
+      "otpTitle",
+      "otpIntroduction",
+      "focusOn",
+      "submitText",
+      "submitAction",
+      "canRepeatPassword",
+      "canNavigateForgotPassword",
+      "canNavigateAddAccount",
+      "isEmailReadonly",
+      "googleClientId",
+      "facebookClientId",
+      "redirectToUrl",
+      "mode",
+      "showInlineLabels",
+      "continuationUrl",
+      "otp",
+      "webtexts",
+      "urls",
+      "enums",
+      "analyticsLogUrl",
+      "analyticsLogPath",
+      "analyticsLogTitle",
+      "gtmBaseId",
+      "statichost",
+      "altTheme",
+      "altThemeColor"
+    ],
+    "urlKeys": [
+      "CheckCredentials"
+    ],
+    "urls": {
+      "CheckCredentials": "/Account/CheckCredentials"
+    },
+    "wishUrlKeys": [],
+    "wishUrls": {},
+    "summary": {
+      "title": "Wish lists",
+      "introductionSegments": [
+        "Enter your email to receive a code to access your wish lists."
+      ],
+      "otpTitle": null,
+      "otpIntroduction": "We sent a code to <strong>{0}</strong>. Enter it within 15 minutes to access your wish lists.",
+      "focusOn": "email",
+      "submitText": 0,
+      "submitAction": "/Account/CheckLogin",
+      "canRepeatPassword": false,
+      "canNavigateForgotPassword": true,
+      "canNavigateAddAccount": true,
+      "isEmailReadonly": false,
+      "googleClientId": "888392720776-m28sc9e6akr3imu3thsgev3a15ssalpn.apps.googleusercontent.com",
+      "facebookClientId": "174029314086135",
+      "redirectToUrl": null,
+      "mode": null,
+      "showInlineLabels": true,
+      "continuationUrl": "/my-wish-lists/edit",
+      "otp": {
+        "requestUrl": "/api/account/otp/create/email/",
+        "requestByIdUrl": "/api/account/otp/create/{0}",
+        "verifyUrl": "/api/account/otp/verify/"
+      },
+      "webtexts": "[omitted object]",
+      "urls": {
+        "CheckCredentials": "/Account/CheckCredentials"
+      },
+      "enums": {},
+      "analyticsLogUrl": null,
+      "analyticsLogPath": null,
+      "analyticsLogTitle": null,
+      "gtmBaseId": "",
+      "statichost": "https://staticap-cdn.drawnames.com/",
+      "altTheme": "summer",
+      "altThemeColor": "255, 194, 116"
+    }
+  },
+  "/gift-finder": {
+    "status": 200,
+    "location": null,
+    "title": "All gifts - Gift finder",
+    "modelConfig": true,
+    "configKeys": [
+      "page",
+      "filterCloudMerchant",
+      "title",
+      "introduction",
+      "setProfile",
+      "ageTitle",
+      "agePlaceholder",
+      "profileAgeList",
+      "profileGenderList",
+      "budgetTitle",
+      "budgetPlaceholder",
+      "profileBudgetList",
+      "profileCookie",
+      "showBanner",
+      "bannerTitle",
+      "bannerIntro",
+      "accountLogin",
+      "addWishGiftUrls",
+      "giftRecommendationsEnabled",
+      "ageRangeList",
+      "aboutMe",
+      "aboutMeDisplay",
+      "postAddress",
+      "priceOptions",
+      "cultureInfo",
+      "genderList",
+      "shopConfig",
+      "giftFinderActive",
+      "memberId",
+      "visitId",
+      "browserId",
+      "language",
+      "country",
+      "websiteVariant",
+      "clickSource",
+      "giftAdditionalImagesAPI",
+      "giftVariationsAPI",
+      "disableAutosearch",
+      "campaignList",
+      "autoSelectFilterCategory",
+      "giftCategoryList",
+      "giftMerchantList",
+      "getDetailsPreconnectHref",
+      "otp",
+      "webtexts",
+      "urls",
+      "enums",
+      "analyticsLogUrl",
+      "analyticsLogPath",
+      "analyticsLogTitle",
+      "gtmBaseId",
+      "statichost",
+      "altTheme",
+      "altThemeColor"
+    ],
+    "urlKeys": [
+      "getSearchGifts",
+      "getDetailsGifts",
+      "getMerchants",
+      "getCategories",
+      "getWishGifts",
+      "getSearchKeywords",
+      "redirectDetailsGifts",
+      "logDetailsGifts",
+      "logSelectGift",
+      "logSelectSearchGift",
+      "selectWishGifts",
+      "checkStaleVisit",
+      "getProfileInterests",
+      "getGiftRecommendations"
+    ],
+    "urls": {
+      "getSearchGifts": "https://gf-search.drawnames.in/api/SearchGifts?code=[REDACTED_AZURE_FUNCTION_KEY]",
+      "getDetailsGifts": "https://gf-details.drawnames.in/api/GiftDetail?code=[REDACTED_AZURE_FUNCTION_KEY]",
+      "getMerchants": "https://gf-merchants.drawnames.in/api/GetMerchants?code=[REDACTED_AZURE_FUNCTION_KEY]",
+      "getCategories": "https://gf-categories.drawnames.in/api/GetCategories?code=[REDACTED_AZURE_FUNCTION_KEY]",
+      "getWishGifts": "https://gf-wishgiftdetails.drawnames.in/api/WishGiftDetails?code=[REDACTED_AZURE_FUNCTION_KEY]",
+      "getSearchKeywords": "https://gf-searchkeywords.drawnames.in/api/SearchKeywords?code=[REDACTED_AZURE_FUNCTION_KEY]",
+      "redirectDetailsGifts": "https://www.drawnames.in/amazongifts/details",
+      "logDetailsGifts": "/gifts/getdetails",
+      "logSelectGift": "/api/amazongifts/logselect",
+      "logSelectSearchGift": "/api/amazongifts/logselectsearch",
+      "selectWishGifts": "https://gf-selectwishgift.drawnames.in/api/SelectWishGift?code=[REDACTED_AZURE_FUNCTION_KEY]",
+      "checkStaleVisit": "/api/amazongifts/checkstalevisit",
+      "getProfileInterests": "/api/profile/interests",
+      "getGiftRecommendations": "https://dningiftrecommendationsfa.azurewebsites.net/api/GetGiftRecommendations?code=[REDACTED_AZURE_FUNCTION_KEY]"
+    },
+    "wishUrlKeys": [
+      "addWishGift",
+      "findOrCreateWishlist",
+      "editWishlist",
+      "createWishlist",
+      "deleteWishGift"
+    ],
+    "wishUrls": {
+      "addWishGift": "/api/eventwishlist/add-wishgift/",
+      "findOrCreateWishlist": "/api/eventwishlist/find-or-createwishlist",
+      "editWishlist": "/my-wish-lists/edit/",
+      "createWishlist": "/api/eventwishlist/createwishlist",
+      "deleteWishGift": "/api/eventwishlist/delete-wishgift/"
+    },
+    "summary": {
+      "page": {
+        "id": 4715,
+        "subURL": "gift-finder",
+        "title": "u|0|",
+        "category": 5,
+        "metaTitle": "All gifts - Gift finder",
+        "metaDescription": "Discover the ideal gifts with drawnames.in's gift finder, specially designed for India! Easily find personalized gift ideas for every occasion.",
+        "metaKeywords": "gift finder, gifts, Popular gifts, Gift ideas",
+        "metaImage": {
+          "url": "https://cacheeu-cdn.drawnames.com/?urlb64=aHR0cHM6Ly93Y21zZXUuYmxvYi5jb3JlLndpbmRvd3MubmV0L2RyYXduYW1lcy8yMDIwMTEyNzE0NTBfQ1pfQV9hbGwtZ2lmdHMtbWV0YS5qcGc&signat…(207)",
+          "fileName": null,
+          "width": 1080,
+          "height": 1080
+        },
+        "ogTitle": "All gifts - Gift finder",
+        "ogDescription": "Discover the ideal gifts with drawnames.in's gift finder, specially designed for India! Easily find personalized gift ideas for every occasion.",
+        "ogImage": {
+          "url": "https://cacheeu-cdn.drawnames.com/?urlb64=aHR0cHM6Ly93Y21zZXUuYmxvYi5jb3JlLndpbmRvd3MubmV0L2RyYXduYW1lcy8yMDIwMTEyNzE0NTBfQ1pfQV9hbGwtZ2lmdHMtbWV0YS5qcGc&signat…(207)",
+          "fileName": null,
+          "width": 1080,
+          "height": 1080
+        },
+        "eventId": null,
+        "html": ""
+      },
+      "filterCloudMerchant": "",
+      "title": null,
+      "introduction": null,
+      "setProfile": false,
+      "ageTitle": null,
+      "agePlaceholder": null,
+      "profileAgeList": null,
+      "profileGenderList": [
+        {
+          "disabled": false,
+          "group": null,
+          "selected": false,
+          "text": "Female",
+          "value": "F"
+        },
+        {
+          "disabled": false,
+          "group": null,
+          "selected": false,
+          "text": "Male",
+          "value": "M"
+        },
+        {
+          "disabled": false,
+          "group": null,
+          "selected": false,
+          "text": "None of the above",
+          "value": "U"
+        }
+      ],
+      "budgetTitle": null,
+      "budgetPlaceholder": null,
+      "profileBudgetList": null,
+      "profileCookie": null,
+      "showBanner": false,
+      "bannerTitle": null,
+      "bannerIntro": null,
+      "accountLogin": {
+        "standardLoginRoute": "/api/eventwishlist/standard-login-addwishroute",
+        "externalLoginRoute": "/api/eventwishlist/external-login-addwishroute",
+        "externalLoginAddWishRoute": null,
+        "confirmAccountRoute": null,
+        "resetPasswordRoute": null
+      },
+      "addWishGiftUrls": {
+        "addWishGift": "/api/eventwishlist/add-wishgift/",
+        "findOrCreateWishlist": "/api/eventwishlist/find-or-createwishlist",
+        "editWishlist": "/my-wish-lists/edit/",
+        "createWishlist": "/api/eventwishlist/createwishlist",
+        "deleteWishGift": "/api/eventwishlist/delete-wishgift/"
+      },
+      "giftRecommendationsEnabled": true,
+      "ageRangeList": [
+        {
+          "text": "All ages",
+          "value": 0,
+          "tag": null
+        },
+        {
+          "text": "12 years and under",
+          "value": 1,
+          "tag": null
+        },
+        {
+          "text": "12 - 18 years",
+          "value": 2,
+          "tag": null
+        },
+        {
+          "text": "18 - 25 years",
+          "value": 3,
+          "tag": null
+        },
+        {
+          "text": "25 - 35 years",
+          "value": 4,
+          "tag": null
+        },
+        {
+          "text": "35 - 50 years",
+          "value": 5,
+          "tag": null
+        },
+        {
+          "text": "50 years and over",
+          "value": 6,
+          "tag": null
+        }
+      ],
+      "aboutMe": null,
+      "aboutMeDisplay": null,
+      "postAddress": null,
+      "priceOptions": [
+        {
+          "text": "₹0",
+          "value": 0,
+          "tag": null
+        },
+        {
+          "text": "₹250",
+          "value": 25000,
+          "tag": null
+        },
+        {
+          "text": "₹500",
+          "value": 50000,
+          "tag": null
+        },
+        {
+          "text": "₹750",
+          "value": 75000,
+          "tag": null
+        },
+        {
+          "text": "₹1,000",
+          "value": 100000,
+          "tag": null
+        },
+        {
+          "text": "₹1,250",
+          "value": 125000,
+          "tag": null
+        },
+        {
+          "text": "₹1,500",
+          "value": 150000,
+          "tag": null
+        },
+        {
+          "text": "₹1,750",
+          "value": 175000,
+          "tag": null
+        },
+        {
+          "text": "₹2,000",
+          "value": 200000,
+          "tag": null
+        },
+        {
+          "text": "₹2,500",
+          "value": 250000,
+          "tag": null
+        },
+        {
+          "text": "₹3,750",
+          "value": 375000,
+          "tag": null
+        },
+        {
+          "text": "₹5,000",
+          "value": 500000,
+          "tag": null
+        },
+        {
+          "text": "₹7,500",
+          "value": 750000,
+          "tag": null
+        },
+        {
+          "text": "₹50,000",
+          "value": 5000000,
+          "tag": null
+        }
+      ],
+      "cultureInfo": {
+        "currencySymbol": "",
+        "currencyDecimalSeparator": ".",
+        "currencyGroupSeparator": ",",
+        "numberDecimalSeparator": ".",
+        "numberGroupSeparator": ","
+      },
+      "genderList": [
+        {
+          "text": "No preference",
+          "value": 0,
+          "tag": null
+        },
+        {
+          "text": "Women",
+          "value": 2,
+          "tag": null
+        },
+        {
+          "text": "Men",
+          "value": 1,
+          "tag": null
+        }
+      ],
+      "shopConfig": {
+        "shopCountry": "vjOIrwBkJR6chb4nZFQ_MA-",
+        "shopCurrency": "₹",
+        "giftRecommendationsRoute": "https://dningiftrecommendationsfa.azurewebsites.net/api/GetGiftRecommendations?code=[REDACTED_AZURE_FUNCTION_KEY]",
+        "showShortNumberSelected": false
+      },
+      "giftFinderActive": false,
+      "memberId": "",
+      "visitId": "VDiIQebVWFjgibP8ys2gtNTQBL0M9FP937RZaLYvQlfdUt2Up-7PIlgztYJQRu26",
+      "browserId": "VDiIQebVWFjgibP8ys2gtKahwNpoG-WHl6G4OWZ8UfUUxoPTkwB29G9UJXyf2N3f",
+      "language": "en",
+      "country": "IN",
+      "websiteVariant": "A",
+      "clickSource": "o",
+      "giftAdditionalImagesAPI": "",
+      "giftVariationsAPI": "https://gf-details.drawnames.in/api/GiftVariations?code=[REDACTED_AZURE_FUNCTION_KEY]",
+      "disableAutosearch": false,
+      "campaignList": [
+        {
+          "name": "mothers-day",
+          "fontColor": "#414141",
+          "backgroundColor": "#FEE2EA"
+        },
+        {
+          "name": "fathers-day",
+          "fontColor": "#414141",
+          "backgroundColor": "#B0DAF1"
+        },
+        {
+          "name": "christmas-in-july",
+          "fontColor": "#414141",
+          "backgroundColor": "#FEE8CC"
+        },
+        {
+          "name": "summer-deals",
+          "fontColor": "#414141",
+          "backgroundColor": "#FEE8CC"
+        },
+        {
+          "name": "winter-deals",
+          "fontColor": "#414141",
+          "backgroundColor": "#DCE4FF"
+        },
+        {
+          "name": "easter",
+          "fontColor": "#414141",
+          "backgroundColor": "#FFEECB"
+        },
+        {
+          "name": "new-years-eve",
+          "fontColor": "#FFFFFF",
+          "backgroundColor": "#0A1423"
+        },
+        {
+          "name": "valentine",
+          "fontColor": "#414141",
+          "backgroundColor": "#FEE2EA"
+        },
+        {
+          "name": "black-friday",
+          "fontColor": "#C60A10",
+          "backgroundColor": "#ffd9d9"
+        },
+        {
+          "name": "prime-deals",
+          "fontColor": "#F5F5F5",
+          "backgroundColor": "#267DFF"
+        }
+      ],
+      "autoSelectFilterCategory": null,
+      "giftCategoryList": [],
+      "giftMerchantList": [],
+      "getDetailsPreconnectHref": "https://gf-details.drawnames.in",
+      "otp": {
+        "requestUrl": "/api/account/otp/create/email/",
+        "requestByIdUrl": "/api/account/otp/create/{0}",
+        "verifyUrl": "/api/account/otp/verify/"
+      },
+      "webtexts": "[omitted object]",
+      "urls": {
+        "getSearchGifts": "https://gf-search.drawnames.in/api/SearchGifts?code=[REDACTED_AZURE_FUNCTION_KEY]",
+        "getDetailsGifts": "https://gf-details.drawnames.in/api/GiftDetail?code=[REDACTED_AZURE_FUNCTION_KEY]",
+        "getMerchants": "https://gf-merchants.drawnames.in/api/GetMerchants?code=[REDACTED_AZURE_FUNCTION_KEY]",
+        "getCategories": "https://gf-categories.drawnames.in/api/GetCategories?code=[REDACTED_AZURE_FUNCTION_KEY]",
+        "getWishGifts": "https://gf-wishgiftdetails.drawnames.in/api/WishGiftDetails?code=[REDACTED_AZURE_FUNCTION_KEY]",
+        "getSearchKeywords": "https://gf-searchkeywords.drawnames.in/api/SearchKeywords?code=[REDACTED_AZURE_FUNCTION_KEY]",
+        "redirectDetailsGifts": "https://www.drawnames.in/amazongifts/details",
+        "logDetailsGifts": "/gifts/getdetails",
+        "logSelectGift": "/api/amazongifts/logselect",
+        "logSelectSearchGift": "/api/amazongifts/logselectsearch",
+        "selectWishGifts": "https://gf-selectwishgift.drawnames.in/api/SelectWishGift?code=[REDACTED_AZURE_FUNCTION_KEY]",
+        "checkStaleVisit": "/api/amazongifts/checkstalevisit",
+        "getProfileInterests": "/api/profile/interests",
+        "getGiftRecommendations": "https://dningiftrecommendationsfa.azurewebsites.net/api/GetGiftRecommendations?code=[REDACTED_AZURE_FUNCTION_KEY]"
+      },
+      "enums": {},
+      "analyticsLogUrl": "https://www.drawnames.in/seo/gift-finder",
+      "analyticsLogPath": "seo/gift-finder",
+      "analyticsLogTitle": "SEO/gift-finder",
+      "gtmBaseId": "seo-gift-finder",
+      "statichost": "https://staticap-cdn.drawnames.com/",
+      "altTheme": "summer",
+      "altThemeColor": "255, 194, 116"
+    }
+  }
+}

@@ -1,0 +1,156 @@
+﻿{
+  "url": "https://www.drawnames.in/new-celebration",
+  "title": "Create a new celebration",
+  "lang": "en-IN",
+  "metaDescription": "Discover the Drawnames.in Secret Santa App, specially crafted for India! Organize joyful gift exchanges seamlessly with friends and family, all for free.\r\n",
+  "canonical": "https://www.drawnames.in/new-celebration",
+  "headings": [
+    "H1: Create a new celebration"
+  ],
+  "mainText": "Create a new celebration Draw names and make wish lists, or just create a group to share wish lists. Start drawing names Start sharing wish lists",
+  "bodyTail": "Create a new celebration Draw names and make wish lists, or just create a group to share wish lists. Start drawing names Start sharing wish lists English αñ╣αñ┐αñ¿αÑìαñªαÑÇ Secret Santa Generator Secret Santa Online Holiday Calendar Gift Finder Secret Santa FAQ How does it work? Privacy Press Secret Santa Organiser The Drawnames Secret Santa App is available for iPhone and Android. ┬⌐ 2001-2026 Drawnames Create a new celebration Create a wish list Celebrations Wish lists Friends Gift Finder Sign in or create account",
+  "forms": [],
+  "inputs": [],
+  "buttons": [
+    {
+      "tag": "BUTTON",
+      "type": "submit",
+      "id": "",
+      "text": "Menu",
+      "dataTestId": null
+    }
+  ],
+  "links": [
+    {
+      "text": "Drawnames India | Wish Lists, Secret Santa, Gift Finder",
+      "href": "/"
+    },
+    {
+      "text": "Start drawing names",
+      "href": "/secret-santa-generator"
+    },
+    {
+      "text": "Start sharing wish lists",
+      "href": "/make-wish-lists"
+    },
+    {
+      "text": "αñ╣αñ┐αñ¿αÑìαñªαÑÇ",
+      "href": "/new-celebration?LId=ctGVHofHas3PnYpxCHVjlQ-"
+    },
+    {
+      "text": "Secret Santa Generator",
+      "href": "/secret-santa-generator"
+    },
+    {
+      "text": "Secret Santa Online",
+      "href": "/online-secret-santa"
+    },
+    {
+      "text": "Holiday Calendar",
+      "href": "/holiday-calendar"
+    },
+    {
+      "text": "Gift Finder",
+      "href": "/gift-finder"
+    },
+    {
+      "text": "Secret Santa",
+      "href": "/secret-santa"
+    },
+    {
+      "text": "FAQ",
+      "href": "/faq"
+    },
+    {
+      "text": "How does it work?",
+      "href": "/how-to-draw-names"
+    },
+    {
+      "text": "Privacy",
+      "href": "/privacy-and-terms-of-service"
+    },
+    {
+      "text": "Press",
+      "href": "/press"
+    },
+    {
+      "text": "Secret Santa Organiser",
+      "href": "/secret-santa-organiser"
+    },
+    {
+      "text": "",
+      "href": "https://www.facebook.com/drawnamesin-173736330849928"
+    },
+    {
+      "text": "",
+      "href": "https://www.youtube.com/@drawnamesuk"
+    },
+    {
+      "text": "",
+      "href": "/Redirect/To?uri=https%3A%2F%2Fapps.apple.com%2Fin%2Fapp%2Fdrawnames-secret-santa-app%2Fid932002377"
+    },
+    {
+      "text": "",
+      "href": "/Redirect/To?uri=https%3A%2F%2Fplay.google.com%2Fstore%2Fapps%2Fdetails%3Fid%3Dcom.meetrixonline.drawnames%26hl%3Den_IN"
+    },
+    {
+      "text": "Create a new celebration",
+      "href": "/new-celebration"
+    },
+    {
+      "text": "Create a wish list",
+      "href": "/my-wish-lists/create"
+    },
+    {
+      "text": "Celebrations",
+      "href": "/retrieve"
+    },
+    {
+      "text": "Wish lists",
+      "href": "/my-wish-lists"
+    },
+    {
+      "text": "Friends",
+      "href": "/friend/my-friends"
+    },
+    {
+      "text": "Sign in or create account",
+      "href": "/account/sign-in"
+    }
+  ],
+  "cfgSummary": {
+    "page": {
+      "id": 0,
+      "subURL": null,
+      "title": null,
+      "category": 0,
+      "metaTitle": "Create a new celebration",
+      "metaDescription": "Discover the Drawnames.in Secret Santa App, specially crafted for India! Organize joyful gift exchanges seamlessly with friends and family, all for free.\r\n",
+      "metaKeywords": "secret santa app, secret santa organiser app, gift exchange app, wishlist app, wish list app, draw names app",
+      "metaImage": null,
+      "ogTitle": "Create a new celebration",
+      "ogDescription": "Discover the Drawnames.in Secret Santa App, specially crafted for India! Organize joyful gift exchanges seamlessly with friends and family, all for free.\r\n",
+      "ogImage": null,
+      "eventId": null,
+      "html": null
+    },
+    "url": null,
+    "urls": {
+      "LotteryAdd": "/secret-santa-generator",
+      "LotteryAddWishlistGroup": "/make-wish-lists"
+    },
+    "enums": {
+      "memberType": {
+        "None": 0,
+        "Contestant": 1,
+        "Organiser": 2
+      }
+    },
+    "analyticsLogUrl": null,
+    "analyticsLogPath": null,
+    "analyticsLogTitle": null,
+    "gtmBaseId": "",
+    "altTheme": "summer",
+    "altThemeColor": "255, 194, 116"
+  }
+}

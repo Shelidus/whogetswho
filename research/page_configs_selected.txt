@@ -1,0 +1,158 @@
+﻿
+=== /new-celebration === 200 Create a new celebration
+page: {"id":0,"subURL":null,"title":null,"category":0,"metaTitle":"Create a new celebration","metaDescription":"Discover the Drawnames.in Secret Santa App, specially crafted for India! Organize joyful gift exchanges seamlessly with friends and family, all for free.\r\n","metaKeywords":"secret santa app, secret santa organiser app, gift exchange app, wishlist app, wish list app, draw names app","metaImage":null,"ogTitle":"Create a new celebration","ogDescription":"Discover the Drawnames.in Secret Santa App, specially crafted for India! Organize joyful gift exchanges seamlessly with friends and family, all for free.\r\n","ogImage":null,"eventId":nullΓÇª
+url: null
+enums: {"memberType":{"None":0,"Contestant":1,"Organiser":2}}
+analyticsLogUrl: null
+analyticsLogPath: null
+analyticsLogTitle: null
+gtmBaseId: ""
+statichost: "https://staticap-cdn.drawnames.com/"
+altTheme: "summer"
+altThemeColor: "255, 194, 116"
+
+=== /retrieve === 200 Drawnames India | Wish Lists, Secret Santa, Gift Finder&#xD;&#xA;
+title: "Celebrations"
+introductionSegments: ["Enter your email to receive a code to access your celebrations."]
+otpTitle: null
+otpIntroduction: "We sent a code to <strong>{0}</strong>. Enter it within 15 minutes to access your celebrations."
+focusOn: "email"
+submitText: 0
+submitAction: "/Account/CheckLogin"
+canRepeatPassword: false
+canNavigateForgotPassword: true
+canNavigateAddAccount: true
+isEmailReadonly: false
+googleClientId: "888392720776-m28sc9e6akr3imu3thsgev3a15ssalpn.apps.googleusercontent.com"
+facebookClientId: "174029314086135"
+redirectToUrl: null
+mode: null
+showInlineLabels: true
+continuationUrl: "/account/my-groups"
+otp: {"requestUrl":"/api/account/otp/create/email/","requestByIdUrl":"/api/account/otp/create/{0}","verifyUrl":"/api/account/otp/verify/"}
+enums: {}
+analyticsLogUrl: null
+analyticsLogPath: null
+analyticsLogTitle: null
+gtmBaseId: ""
+statichost: "https://staticap-cdn.drawnames.com/"
+altTheme: "summer"
+altThemeColor: "255, 194, 116"
+
+=== /retrieve-last-year === 200 Drawnames India | Wish Lists, Secret Santa, Gift Finder&#xD;&#xA;
+title: "Reuse your 2025 celebration"
+introductionSegments: ["Enter your email to receive a code to access your previous celebrations.","Exclude last yearΓÇÖs draw so everyone gets a new name and the surprise stays intact. The same members are added automatically."]
+otpTitle: null
+otpIntroduction: "We sent a code to <strong>{0}</strong>. Enter it within 15 minutes to access your previous celebrations."
+focusOn: "email"
+submitText: 0
+submitAction: "/Account/CheckLogin"
+canRepeatPassword: false
+canNavigateForgotPassword: true
+canNavigateAddAccount: true
+isEmailReadonly: false
+googleClientId: "888392720776-m28sc9e6akr3imu3thsgev3a15ssalpn.apps.googleusercontent.com"
+facebookClientId: "174029314086135"
+redirectToUrl: null
+mode: null
+showInlineLabels: true
+continuationUrl: "/retrieve-last-year"
+otp: {"requestUrl":"/api/account/otp/create/email/","requestByIdUrl":"/api/account/otp/create/{0}","verifyUrl":"/api/account/otp/verify/"}
+enums: {}
+analyticsLogUrl: null
+analyticsLogPath: null
+analyticsLogTitle: null
+gtmBaseId: ""
+statichost: "https://staticap-cdn.drawnames.com/"
+altTheme: "summer"
+altThemeColor: "255, 194, 116"
+
+=== /my-wish-lists === 200 Wish lists
+title: "Wish lists"
+introductionSegments: ["Enter your email to receive a code to access your wish lists."]
+otpTitle: null
+otpIntroduction: "We sent a code to <strong>{0}</strong>. Enter it within 15 minutes to access your wish lists."
+focusOn: "email"
+submitText: 0
+submitAction: "/Account/CheckLogin"
+canRepeatPassword: false
+canNavigateForgotPassword: true
+canNavigateAddAccount: true
+isEmailReadonly: false
+googleClientId: "888392720776-m28sc9e6akr3imu3thsgev3a15ssalpn.apps.googleusercontent.com"
+facebookClientId: "174029314086135"
+redirectToUrl: null
+mode: null
+showInlineLabels: true
+continuationUrl: "/my-wish-lists"
+otp: {"requestUrl":"/api/account/otp/create/email/","requestByIdUrl":"/api/account/otp/create/{0}","verifyUrl":"/api/account/otp/verify/"}
+enums: {}
+analyticsLogUrl: null
+analyticsLogPath: null
+analyticsLogTitle: null
+gtmBaseId: ""
+statichost: "https://staticap-cdn.drawnames.com/"
+altTheme: "summer"
+altThemeColor: "255, 194, 116"
+
+=== /my-wish-lists/create === 200 Create a wish list
+wishlistEvent: 2
+title: null
+introduction: null
+googleClientId: "888392720776-m28sc9e6akr3imu3thsgev3a15ssalpn.apps.googleusercontent.com"
+facebookClientId: "174029314086135"
+loggedIn: false
+validLotteryContext: false
+hasLinkedLotteryWishlist: false
+linkedLotteryWishlistName: null
+genderList: [{"disabled":false,"group":null,"selected":false,"text":"Female","value":"2"},{"disabled":false,"group":null,"selected":false,"text":"Male","value":"1"},{"disabled":false,"group":null,"selected":false,"text":"None of the above","value":"0"}]
+ageList: "[array 108]"
+submitCheckEmailAction: "/EventWishlist/CheckEmail"
+submitLoginAction: "/Account/CheckLogin"
+submitCheckNameAction: "/EventWishlist/CheckWishlistName"
+submitAddWishlistAction: "/EventWishlist/AddWishlist"
+logStepUrl: "/my-wish-lists/create"
+datePickerLocale: {"days":["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"],"daysShort":["Sun","Mon","Tue","Wed","Thu","Fri","Sat"],"daysMin":["Su","Mo","Tu","We","Th","Fr","Sa"],"months":["January","February","March","April","May","June","July","August","September","October","November","December"],"monthsShort":["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"],"today":"Today","clear":"Clear","dateFormat":"EEEE, d MMMM, yyyy","timeFormat":"hh:mm aa","firstDay":0}
+wishlistGender: null
+wishlistAge: null
+defaultWishlistName: "My wish list"
+groupName: null
+publicMemberId: null
+publicMemberTimecode: null
+savedToastMessage: null
+enums: {}
+analyticsLogUrl: "https://www.drawnames.in/eventwishlist/add/userdetermined"
+analyticsLogPath: "eventwishlist/add/userdetermined"
+analyticsLogTitle: "EventWishlist/Add/UserDetermined"
+gtmBaseId: "eventwishlist-add-userdetermined"
+statichost: "https://staticap-cdn.drawnames.com/"
+altTheme: "summer"
+altThemeColor: "255, 194, 116"
+
+=== /account/sign-in === 200 Sign in or create account
+title: "Sign in or create account"
+introductionSegments: ["Enter your email to access your wish lists and celebrations."]
+otpTitle: null
+otpIntroduction: null
+focusOn: "email"
+submitText: 200204
+submitAction: "/Account/CheckLogin"
+canRepeatPassword: false
+canNavigateForgotPassword: true
+canNavigateAddAccount: true
+isEmailReadonly: false
+googleClientId: "888392720776-m28sc9e6akr3imu3thsgev3a15ssalpn.apps.googleusercontent.com"
+facebookClientId: "174029314086135"
+redirectToUrl: null
+mode: null
+showInlineLabels: false
+continuationUrl: null
+otp: {"requestUrl":"/api/account/otp/create/email/","requestByIdUrl":"/api/account/otp/create/{0}","verifyUrl":"/api/account/otp/verify/"}
+enums: {}
+analyticsLogUrl: null
+analyticsLogPath: null
+analyticsLogTitle: null
+gtmBaseId: ""
+statichost: "https://staticap-cdn.drawnames.com/"
+altTheme: "summer"
+altThemeColor: "255, 194, 116"

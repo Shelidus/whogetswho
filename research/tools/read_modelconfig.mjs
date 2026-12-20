@@ -1,0 +1,10 @@
+import fs from 'node:fs';
+const mc = JSON.parse(fs.readFileSync('research/modelconfig_extract.json', 'utf8').replace(/^\uFEFF/, ''));
+const c = mc.config;
+console.log('BUDGET', JSON.stringify(c.budgetList));
+console.log('ENUMS', JSON.stringify(c.enums));
+console.log('EVENTS', JSON.stringify(c.selectedEvents.map(e => ({ id: e.id, n: e.n, y: e.y, themeKeys: e.theme ? Object.keys(e.theme) : null }))));
+const rx = /draw|secret|santa|exclude|invite|resend|confirm|group|member|name|wish|link|share|email/i;
+const texts = Object.entries(c.webtexts).filter(([k, v]) => rx.test(v));
+console.log('WEBTEXTS_COUNT', Object.keys(c.webtexts).length, 'MATCHED', texts.length);
+for (const [k, v] of texts) console.log(k, '=', v.replace(/<[^>]+>/g, '').slice(0, 220));

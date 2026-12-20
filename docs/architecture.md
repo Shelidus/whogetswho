@@ -1,0 +1,437 @@
+# Secret Santa Platform — Clean-Room Architecture & Tech Selection
+
+> **Status**: Phase 4 **APPROVED** (2026-12-19) — proceeding to Phase 4.5 bootstrap.
+> Approved decisions: Next.js App Router + TS + Tailwind + shadcn/ui + Zod + Drizzle ORM + PostgreSQL (Neon) + Vercel; 6-digit OTP (10-min TTL); strict organiser privacy (never sees secret assignments); mutual exclusions default with optional one-way toggle; Mailpit/console adapter locally + Resend interface for production; separated feasibility check & assignment generation with honest randomness guarantees.
+> **Attribution rule**: Throughout this document, every requirement is tagged as:
+> - **[DN-VERIFIED]**: directly observed behavior in Drawnames India (`research/01–06`).
+> - **[DN-INFERRED]**: deduced pattern from Drawnames metadata/structure.
+> - **[DECISION]**: our independent clean-room engineering choice (zero proprietary code, assets, or branding).
+
+---
+
+## 1. Recommended Technology Stack (Zero-Cost / Open-Source First)
+
+| Layer | Choice | License / Free Tier | Justification |
+|---|---|---|---|
+| **Framework & API** | **Next.js (App Router, TypeScript)** | MIT / Vercel Hobby (free) | Unified SSR + REST Route Handlers + React UI in one repo. Zero CORS setup, built-in SEO (matches **[DN-VERIFIED]** SSR pattern), strict server/client secret boundary. |
+| **Styling & UI** | **Tailwind CSS** + **shadcn/ui (Radix primitives)** + **Lucide icons** | MIT / Free | Mobile-first responsive layouts, accessible dialogs/dropdowns/steppers, tiny CSS footprint, original clean visual design. |
+| **Validation** | **Zod** | MIT / Free | Shared client + server schemas (eliminates drift between wizard validation and API validation). |
+| **Database** | **PostgreSQL** (Neon Serverless Free Tier) | Open-source DB / Neon free tier (0.5 GB, branching, no card) | Strong relational constraints (`UNIQUE`, `CHECK`, FK cascades) protect draw integrity and prevent self-draws or duplicate assignments. |
+| **ORM & Migrations** | **Drizzle ORM** + `drizzle-kit` | Apache 2.0 / Free | Tiny runtime footprint, SQL-transparent, serverless-friendly, end-to-end TypeScript types without Prisma engine overhead. |
+| **Auth & Sessions** | **Custom passwordless email OTP + DB-backed HTTP-only sessions** (`crypto`, HMAC-SHA256) | Built-in Node Web Crypto / Zero cost | Avoids vendor auth limits, mirrors **[DN-VERIFIED]** passwordless-first UX, supports zero-account invite links for participants. |
+| **Email Delivery** | **`MailProvider` interface**: **Resend** (prod) / **Mailpit** or console (dev) | Resend free tier (100/day, 3,000/mo); Mailpit MIT | Clean HTTP API (no fragile SMTP); abstracting allows zero-cost swap to Brevo/SMTP later. Copyable/WhatsApp links work with zero email cost. |
+| **Rate Limiting** | **PostgreSQL-backed sliding-window table** (optional Upstash Redis later) | Zero extra infra | Keeps MVP footprint to 1 web host + 1 DB while safely throttling OTP creation, verification, and invite token attempts. |
+| **Testing** | **Vitest** (unit/algorithm) + **Playwright** (E2E mobile/desktop) | MIT / Apache 2.0 | Essential for proving matching algorithm invariants and end-to-end wizard + reveal flows. |
+| **Hosting & CI** | **Vercel (Hobby)** + **Neon Postgres** + **GitHub Actions** | Free tiers | Push-to-deploy previews, automatic HTTPS, zero server ops, free CI test/lint gates. |
+
+**Alternatives considered & rejected for MVP**:
+- *Separate React SPA + Express/FastAPI*: doubles deployments, CORS config, and env management with no MVP benefit.
+- *NoSQL (MongoDB/Firestore)*: weaker guarantees for bipartite exclusion integrity, unique draw pairs, and atomic redraw transactions.
+- *Managed Auth (Clerk/Auth0)*: unnecessary third-party dependency and MAU caps; still wouldn't solve participant token-link access.
+- *Client-side external API keys* (observed in **[DN-VERIFIED]** Gift Finder): rejected; all future external integrations are server-proxied.
+
+> **Decision summary**: Drawnames uses Vue 3 ESM islands on an **[DN-INFERRED]** ASP.NET monolith with Azure Functions. Our **[DECISION]** uses a single Next.js + PostgreSQL modular monolith for simplicity, type safety, and free-tier sustainability.
+
+---
+
+## 2. System Architecture Diagram
+
+```mermaid
+flowchart TD
+    subgraph Client["Browser / Mobile Client (Responsive UI)"]
+        Wizard["Setup Wizard (sessionStorage draft)"]
+        Dash["Organiser Dashboard"]
+        Reveal["Private Reveal & Wish List UI"]
+    end
+
+    subgraph App["Next.js Modular Monolith (Vercel Free Tier)"]
+        Pages["App Router SSR Pages & Layouts"]
+        API["Route Handlers (/api/*) + Zod Validation"]
+        Auth["Auth & Token Guard (Session + Invite Token)"]
+        Matcher["Matching Engine (Bipartite Feasibility + Draw)"]
+        Mail["MailProvider Adapter"]
+    end
+
+    subgraph Data["Persistence & External (Free Tiers)"]
+        PG[("PostgreSQL (Neon Serverless)")]
+        Resend["Resend API / Dev Mailpit"]
+    end
+
+    Wizard --> Pages
+    Wizard --> API
+    Dash --> Pages
+    Dash --> API
+    Reveal --> Pages
+    Reveal --> API
+
+    Pages --> Auth
+    API --> Auth
+    API --> Matcher
+    API --> Mail
+
+    Auth --> PG
+    API --> PG
+    Matcher --> PG
+    Mail --> Resend
+```
+
+---
+
+## 3. Database Schema & Relationships (PostgreSQL via Drizzle)
+
+**[DECISION]** Clean-room relational schema inspired by **[DN-VERIFIED]** entities (`lottery`, `members`, `excludes`, budget in minor units, `wishlist`) and hardened with strict DB-level constraints.
+
+```mermaid
+erDiagram
+    USERS ||--o{ SESSIONS : owns
+    USERS ||--o{ GROUPS : organises
+    USERS ||--o{ PARTICIPANTS : "optionally links"
+    GROUPS ||--o{ PARTICIPANTS : contains
+    GROUPS ||--o{ EXCLUSIONS : enforces
+    GROUPS ||--o{ ASSIGNMENTS : produces
+    GROUPS ||--o{ WISHLISTS : scopes
+    PARTICIPANTS ||--o{ EXCLUSIONS : "giver excludes"
+    PARTICIPANTS ||--o{ EXCLUSIONS : "receiver excluded"
+    PARTICIPANTS ||--o| ASSIGNMENTS : "draws as giver"
+    PARTICIPANTS ||--o| ASSIGNMENTS : "drawn as receiver"
+    PARTICIPANTS ||--o| WISHLISTS : owns
+    WISHLISTS ||--o{ WISHLIST_ITEMS : lists
+    WISHLIST_ITEMS ||--o| GIFT_RESERVATIONS : "reserved once"
+    PARTICIPANTS ||--o{ GIFT_RESERVATIONS : reserves
+
+    USERS {
+        uuid id PK
+        text email UK
+        text display_name
+        timestamptz created_at
+    }
+    SESSIONS {
+        uuid id PK
+        uuid user_id FK
+        text token_hash UK
+        timestamptz expires_at
+        timestamptz created_at
+    }
+    OTP_CHALLENGES {
+        uuid id PK
+        text email
+        text code_hash
+        text purpose
+        int attempts
+        timestamptz expires_at
+        timestamptz consumed_at
+        timestamptz created_at
+    }
+    GROUPS {
+        uuid id PK
+        uuid organiser_user_id FK
+        text type "draw | wishlist_only"
+        text status "draft | open | drawn | archived"
+        text title
+        text occasion
+        date event_date
+        int budget_minor "paise / minor units"
+        text currency "INR default"
+        text message "max 2048 chars"
+        text exclude_mode "none | manual | previous_draw"
+        text open_join_token_hash UK
+        uuid parent_group_id FK "nullable, reuse flow"
+        timestamptz drawn_at
+        timestamptz created_at
+        timestamptz updated_at
+    }
+    PARTICIPANTS {
+        uuid id PK
+        uuid group_id FK
+        uuid user_id FK "nullable"
+        text name
+        text email "nullable"
+        bool participates_in_draw
+        bool is_organiser
+        text invite_token_hash UK
+        text invite_status "pending | joined | opened_reveal"
+        timestamptz revealed_at
+        timestamptz created_at
+    }
+    EXCLUSIONS {
+        uuid id PK
+        uuid group_id FK
+        uuid giver_id FK
+        uuid excluded_receiver_id FK
+        text source "manual | previous_draw"
+    }
+    ASSIGNMENTS {
+        uuid id PK
+        uuid group_id FK
+        uuid giver_id FK
+        uuid receiver_id FK
+        int draw_round
+        timestamptz created_at
+    }
+    WISHLISTS {
+        uuid id PK
+        uuid group_id FK "nullable for standalone"
+        uuid participant_id FK "nullable for standalone"
+        uuid user_id FK "nullable"
+        text title
+        timestamptz updated_at
+    }
+    WISHLIST_ITEMS {
+        uuid id PK
+        uuid wishlist_id FK
+        text title
+        text url "nullable, http/https only"
+        int price_minor "nullable"
+        text notes "nullable"
+        int sort_order
+        timestamptz created_at
+    }
+    GIFT_RESERVATIONS {
+        uuid id PK
+        uuid item_id FK UK
+        uuid reserved_by_participant_id FK
+        timestamptz created_at
+    }
+    RATE_LIMITS {
+        text key PK
+        int count
+        timestamptz window_reset_at
+    }
+```
+
+### Critical Database Constraints
+- **`EXCLUSIONS`**: `CHECK (giver_id <> excluded_receiver_id)`, `UNIQUE (group_id, giver_id, excluded_receiver_id)`.
+- **`ASSIGNMENTS`**:
+  - `CHECK (giver_id <> receiver_id)` (mathematically impossible to draw self).
+  - `UNIQUE (group_id, giver_id)` and `UNIQUE (group_id, receiver_id)` (strict bijection inside each group).
+  - `ON DELETE CASCADE` on `group_id` so redraws replace the entire round atomically inside a single SQL transaction.
+- **`GIFT_RESERVATIONS`**: `UNIQUE (item_id)` prevents double-claiming a gift; API **never** returns `reserved_by_participant_id` to the wishlist owner (anonymous reservation!).
+- **Minor currency units**: `budget_minor` and `price_minor` stored as integers (INR × 100 paise), matching **[DN-VERIFIED]** convention.
+- **Token hygiene**: `invite_token_hash`, `open_join_token_hash`, `session.token_hash`, and `otp_challenges.code_hash` store **only HMAC-SHA256 digests** — raw tokens are returned/emailed once and never persisted in plaintext.
+- **Bounds** (**[DN-VERIFIED]**): app enforces `3 <= participants <= 500`, `message <= 2048` chars, `exclusions` enabled when `drawMembers >= 4`.
+
+---
+
+## 4. API Endpoint Specification (Clean REST JSON)
+
+**[DECISION]** Clean REST endpoints replacing Drawnames' PascalCase RPC + full-object echo pattern. All mutating routes validate JSON with Zod, enforce Origin/CSRF checks, and return consistent `{ error: { code, message, fieldErrors? } }`.
+
+### Auth & Session
+| Method | Path | Auth | Request | Response / Errors |
+|---|---|---|---|---|
+| `POST` | `/api/auth/otp/request` | Public (RL) | `{ email, purpose: "signin" \| "create_group" }` | `200 { cooldownSeconds }` (identical shape whether account exists or not; `409` active cooldown returns remaining seconds; `429` rate limit) |
+| `POST` | `/api/auth/otp/verify` | Public (RL) | `{ email, code }` (6 digits) | `200 { user }` + sets `HttpOnly; Secure; SameSite=Lax` session cookie (`400` invalid/expired, `429` too many attempts) |
+| `POST` | `/api/auth/logout` | Session | `{}` | `204` (deletes session row + clears cookie) |
+| `GET` | `/api/auth/me` | Optional | — | `200 { user \| null }` |
+
+### Groups & Setup Wizard
+| Method | Path | Auth | Request | Response / Notes |
+|---|---|---|---|---|
+| `POST` | `/api/groups/validate-exclusions` | Public (RL) | `{ memberIds[], exclusions[] }` | `200 { feasible: true }` or `422 { feasible: false, reason }` (stateless pre-check for wizard, inspired by **[DN-VERIFIED]** `/lottery/checkexcludes` + client timestamp guard) |
+| `POST` | `/api/groups` | Session | `{ type, title, occasion, eventDate, budgetMinor, currency, message, participants[], exclusions[], excludeMode }` | `201 { group, participants[], openJoinUrl }` — atomic DB transaction; validates exclusion feasibility before commit |
+| `GET` | `/api/groups` | Session | — | `200 { organising[], participating[] }` |
+| `GET` | `/api/groups/:groupId` | Organiser or Member | — | `200` (organiser gets roster + invite statuses + exclusions + **never** secret assignments; member gets group info + own status) |
+| `PATCH` | `/api/groups/:groupId` | Organiser | Partial metadata (`title`, `occasion`, `eventDate`, `budgetMinor`, `message`) | `200 { group }` |
+| `POST` | `/api/groups/:groupId/archive` | Organiser | `{}` | `200 { status: "archived" }` |
+
+### Participants & Invitations
+| Method | Path | Auth | Request | Response / Notes |
+|---|---|---|---|---|
+| `POST` | `/api/groups/:groupId/participants` | Organiser | `{ name, email?, participatesInDraw }` | `201 { participant, inviteUrl }` (blocked or warns if already drawn) |
+| `PATCH` | `/api/groups/:groupId/participants/:pid` | Organiser | `{ name?, email?, participatesInDraw? }` | `200 { participant }` |
+| `DELETE` | `/api/groups/:groupId/participants/:pid` | Organiser | — | `204` (if drawn, requires explicit redraw confirmation) |
+| `POST` | `/api/groups/:groupId/participants/:pid/send-invite` | Organiser (RL) | `{}` | `200 { sent: true }` (sends via `MailProvider`; returns `inviteUrl` for copy/WhatsApp sharing) |
+| `POST` | `/api/groups/:groupId/participants/:pid/rotate-token` | Organiser | `{}` | `200 { inviteUrl }` (invalidates leaked invite link) |
+| `GET` | `/api/join/:openToken` | Public | — | `200 { groupSummary, openSlots[] }` (no emails/assignments exposed) |
+| `POST` | `/api/join/:openToken` | Public (RL) | `{ name, email? }` | `201 { inviteUrl }` (only while `status === "open"`) |
+
+### Exclusions & Draw Execution
+| Method | Path | Auth | Request | Response / Notes |
+|---|---|---|---|---|
+| `PUT` | `/api/groups/:groupId/exclusions` | Organiser | `{ excludeMode, rules: [{ giverId, excludedReceiverId }] }` | `200 { feasible: true, rules }` or `422 { feasible: false, reason }` (replaces atomically) |
+| `POST` | `/api/groups/:groupId/draw` | Organiser | `{ notifyParticipants?: boolean }` | `200 { status: "drawn", drawnAt, count }` — **never** returns assignments in response |
+| `POST` | `/api/groups/:groupId/redraw` | Organiser | `{ confirmReset: true, notifyParticipants?: boolean }` | `200 { status: "drawn", drawRound }` — replaces assignments & resets `revealed_at` |
+
+### Private Assignment Reveal (Secret Boundary!)
+| Method | Path | Auth | Request | Response / Notes |
+|---|---|---|---|---|
+| `GET` | `/api/invite/:token` | Invite Token | — | `200 { group, participant, drawn: boolean, revealed: boolean, ownWishlist }` |
+| `POST` | `/api/invite/:token/reveal` | Invite Token | — | `200 { assignedRecipient: { id, name, wishlistItems[] } }` — sets `revealed_at`, records `opened_reveal`, **never** exposes any other giver's match |
+
+### Wish Lists & Anonymous Reservations
+| Method | Path | Auth | Request | Response / Notes |
+|---|---|---|---|---|
+| `GET` | `/api/invite/:token/wishlist` | Invite Token | — | `200 { wishlist, items[] }` (**strips** reservation data so owner cannot see who reserved!) |
+| `POST` | `/api/invite/:token/wishlist/items` | Invite Token | `{ title, url?, priceMinor?, notes? }` | `201 { item }` (validates `http:`/`https:` scheme only to block `javascript:` XSS) |
+| `PATCH` | `/api/invite/:token/wishlist/items/:itemId` | Invite Token (owner) | Partial fields | `200 { item }` |
+| `DELETE` | `/api/invite/:token/wishlist/items/:itemId` | Invite Token (owner) | — | `204` |
+| `POST` | `/api/invite/:token/reservations/:itemId` | Invite Token (non-owner) | `{}` | `201 { reserved: true }` (403 on own wishlist; 409 if already reserved) |
+| `DELETE` | `/api/invite/:token/reservations/:itemId` | Invite Token (reserver) | — | `204` |
+
+*(Optional Phase 2 endpoints: `GET /api/groups/:groupId/reuse` for prior-year cloning, `POST /api/gifts/search` server-proxied catalog, `POST /api/helpdesk/question` rate-limited FAQ.)*
+
+---
+
+## 5. Frontend Page & Component Structure
+
+### App Router Pages (Mobile-First Responsive)
+| Route | Rendering | Mirrors | Purpose |
+|---|---|---|---|
+| `/` | SSR / Static | **[DN-VERIFIED]** `/` | Clean landing page with original branding + "Start Secret Santa" / "Share Wish Lists" CTAs |
+| `/create` | Client Wizard | **[DN-VERIFIED]** `/secret-santa-generator` | Multi-step setup wizard (`?step=0..8`), `sessionStorage` draft persistence, inline validation |
+| `/create/wishlist-group` | Client Wizard | **[DN-VERIFIED]** `/make-wish-lists` | Simplified group creation skipping draw steps |
+| `/sign-in` | Client + SSR | **[DN-VERIFIED]** `/account/sign-in` & `/retrieve` | Passwordless 6-digit email OTP sign-in |
+| `/dashboard` | SSR (protected) | **[DN-INFERRED]** `/account/my-groups` | Organiser & participant hub listing active/past celebrations |
+| `/groups/[id]` | SSR (protected) | **[DN-INFERRED]** organiser console | Tabs: `Overview`, `Participants & Invites`, `Exclusions`, `Draw Controls`, `Settings` |
+| `/i/[token]` | SSR (token-gated) | **[DN-INFERRED]** participant view | Private invite home: group summary, reveal card (animated scratch/unbox), recipient wish list, own wish list editor |
+| `/j/[openToken]` | SSR (public) | **[DN-VERIFIED]** `Openlink` enum | Self-service join form while group is `open` |
+| `/faq` | Static/SSR | **[DN-VERIFIED]** `/faq` | Static accordion FAQ (Phase 2: AI Q&A) |
+
+### Suggested Directory Structure (`src/`)
+```text
+src/
+├── app/
+│   ├── (marketing)/page.tsx
+│   ├── (marketing)/faq/page.tsx
+│   ├── create/page.tsx
+│   ├── sign-in/page.tsx
+│   ├── dashboard/page.tsx
+│   ├── groups/[id]/page.tsx
+│   ├── i/[token]/page.tsx
+│   ├── j/[openToken]/page.tsx
+│   └── api/
+│       ├── auth/{otp/request,otp/verify,logout,me}/route.ts
+│       ├── groups/route.ts
+│       ├── groups/validate-exclusions/route.ts
+│       ├── groups/[groupId]/{route,archive,exclusions,draw,redraw}/route.ts
+│       ├── groups/[groupId]/participants/{route,[pid]/route,[pid]/send-invite/route,[pid]/rotate-token/route}/route.ts
+│       ├── invite/[token]/{route,reveal,wishlist/route,wishlist/items/route,wishlist/items/[itemId]/route,reservations/[itemId]/route}/route.ts
+│       └── join/[openToken]/route.ts
+├── components/
+│   ├── ui/               # Button, Card, Input, Dialog, Select, Tabs, Toast (Radix/Tailwind)
+│   ├── wizard/           # StepOrganiser, StepParticipants, StepExclusions, StepOccasion, StepDate, StepBudget, StepMessage, StepEmail, StepOtp
+│   ├── group/            # RosterTable, ExclusionEditor, DrawConfirmModal, ShareLinkBar (copy + WhatsApp)
+│   ├── reveal/           # RevealCard (accessible reveal toggle + reduced-motion fallback)
+│   └── wishlist/         # WishlistEditor, WishlistItemCard, ReserveButton
+└── lib/
+    ├── db/               # Drizzle client, schema.ts, migrations/
+    ├── auth/             # otp.ts, session.ts, tokens.ts, rate-limit.ts
+    ├── matching/         # feasibility.ts (Hopcroft–Karp), draw.ts (randomized solver + invariants)
+    ├── mail/             # provider.ts, resend.ts, console.ts, templates.ts
+    └── validation/       # schemas.ts (shared Zod schemas, budgets, presets, email rules)
+```
+
+---
+
+## 6. Matching Algorithm Design & Edge Cases
+
+> Drawnames' actual server-side matching algorithm is **[UNKNOWN]** (`U-05`). The design below is an **independent, provably correct clean-room solver**.
+
+### Formal Problem
+Given active drawing participants $V = \{p \in P \mid p.\text{participatesInDraw} = \text{true}\}$ with $n = |V|$ and forbidden directed pairs $E_{\text{ex}} \subseteq V \times V$, find a **bijection** (derangement with exclusions) $\pi : V \to V$ such that:
+$$\forall u \in V:\quad \pi(u) \neq u \quad\text{and}\quad (u, \pi(u)) \notin E_{\text{ex}}$$
+
+### Algorithm (Two-Phase: Feasibility + Assignment Generation)
+> **Approved decisions**: Separate feasibility checking (`feasibility.ts`) from assignment generation (`draw.ts`). Do **not** assume randomized Hopcroft–Karp produces uniformly random valid matchings.
+
+1. **Build allowed bipartite graph** $G = (L, R, A)$ where $L = V$, $R = V$, and $(u_L, v_R) \in A \iff u \neq v \land (u, v) \notin E_{\text{ex}}$.
+2. **Exact feasibility check** (`feasibility.ts`):
+   - Run **Hopcroft–Karp maximum bipartite matching** — deterministic $O(E \sqrt{V})$ time (for $n = 500$, runs in a few milliseconds).
+   - A valid draw exists **if and only if** max matching size equals $n$.
+   - Called both at **exclusion-edit time** (instant UX feedback) and **inside the draw transaction**.
+3. **Assignment generation & explicit randomness guarantees** (`draw.ts`):
+   - **Never** treat randomized Hopcroft–Karp as uniform sampling: augmenting-path selection biases match probabilities under asymmetric or dense exclusions.
+   - **Tier 1 — Exact uniform sampling (rejection sampling)**: When the feasible space is dense enough, generate uniformly random permutations via cryptographically secure Fisher–Yates (`crypto.randomInt`) and accept the first permutation containing no self-match and no excluded pair (bounded budget, e.g. up to `MAX_REJECTION_ATTEMPTS` attempts). Conditional on success, **this produces a strictly uniform draw over all valid matchings**.
+   - **Tier 2 — Fallback valid solver (non-uniform)**: If rejection sampling hits its attempt cap (dense/tight exclusion graphs), fall back to a randomized backtracking / randomized augmenting-path solver seeded with `crypto.randomInt` shuffles. This **guarantees finding a valid matching whenever `feasibility.ts` returns feasible**, and we explicitly label/document the result metadata (`samplingMethod: "uniform_rejection" | "fallback_non_uniform"`).
+   - **2-cycle avoidance**: Optional post-filter during Tier 1 when `avoidTwoCycles` is requested and feasible; never allowed to deadlock.
+4. **Post-condition assertion + DB transaction**:
+   - Assert in code: `size === n`, no self-match, no excluded pair, unique givers, unique receivers.
+   - Persist inside a single DB transaction (`DELETE` previous round if redraw → `INSERT` new round → `UPDATE groups SET status='drawn'`).
+   - **Never** log assignments in application logs or return them in organiser API responses.
+
+### Edge Cases Handled
+| Edge Case | Behavior |
+|---|---|
+| **$n < 3$ active drawers** | Reject with clear validation error (`minGroupSize = 3` **[DN-VERIFIED]**) |
+| **$n = 3$ with any exclusion** | Disallow exclusions (`numMinExcludesMembers = 4` **[DN-VERIFIED]**) — prevents forcing a 2-cycle/deadlock |
+| **Organiser opts out** (`participatesInDraw = false`) | Organiser excluded from $V$; requires $n \ge 3$ *remaining* participants |
+| **Asymmetric exclusions** (A cannot draw B, B *can* draw A) | Supported naturally because $E_{\text{ex}}$ is directed; UI offers optional "Make mutual" toggle |
+| **Disconnected components / forced 2-cycles** (e.g. 2 couples excluding each other in $n=4$) | Valid cross-pairings found deterministically by Hopcroft–Karp |
+| **Impossible graph** (e.g. person excluded from all $n-1$ others, or Hall's Marriage Theorem violation) | Rejected immediately at `PUT /exclusions` with `422` + actionable explanation naming constrained members |
+| **Scale up to $n = 500$** (**[DN-VERIFIED]** `maxGroupSize`) | Hopcroft–Karp worst-case $O(n^{2.5})$ finishes cleanly inside serverless function timeout even at $n = 500$ |
+| **Duplicate names** | Identified internally by UUID, never by display name; UI warns on identical names |
+| **Redraw after reveal** | Organiser must confirm reset; replaces all `assignments` atomically, increments `draw_round`, clears `revealed_at` |
+
+---
+
+## 7. Authentication, Authorization & Security Strategy
+
+### Two Distinct Access Models
+1. **Organisers / Returning Users — Passwordless Email OTP** (mirrors **[DN-VERIFIED]** UX, hardened **[DECISION]**):
+   - **6-digit numeric OTP** (`crypto.randomInt(0, 1_000_000)`), **10-minute TTL**, single-use (`consumed_at`), max **5 verification attempts** per challenge.
+   - Stored as `HMAC-SHA256(OTP_SECRET, email + ":" + purpose + ":" + code)` (never plaintext).
+   - **Anti-enumeration**: `/api/auth/otp/request` returns identical `200 { cooldownSeconds }` for existing and new emails.
+   - **Rate limiting** via `rate_limits` table: per-email (e.g., 1/60s, 5/hour) and per-IP (e.g., 15/hour) → returns `429`.
+   - **Session cookie**: random 256-bit token, stored hashed (`SHA-256`) in `sessions`, sent as `HttpOnly; Secure; SameSite=Lax; Path=/`, 30-day rolling TTL.
+   - **Optional Phase 2**: Google OAuth (open-source `arctic`) linked by verified email.
+
+2. **Participants — Zero-Account Capability Invite Links** (**[DECISION]**):
+   - Each participant gets a unique 256-bit random URL token (`/i/<token>`). Only its `SHA-256` hash is stored in `participants.invite_token_hash`.
+   - Token grants **strictly scoped access** to: group basics, own reveal result (once drawn), own wish list CRUD, and anonymous reservation on assigned recipient's wish list.
+   - Organiser can **rotate** any leaked invite token (`/rotate-token`) without affecting other participants.
+   - **Privacy wall**: Even the **organiser** cannot call `/api/invite/:token/reveal` for another participant, and **no** organiser endpoint returns `assignments` rows!
+
+### Defense-in-Depth Checklist
+- **CSRF protection**: `SameSite=Lax` cookies + strict `Origin`/`Host` verification helper on all mutating `/api/*` routes.
+- **No PII in third-party pixels**: Zero ad trackers/Facebook/Pinterest pixels (explicit improvement over **[DN-VERIFIED]** finding in `research/05`).
+- **No embedded API keys**: All secrets live strictly in server environment variables (`DATABASE_URL`, `SESSION_SECRET`, `OTP_SECRET`, `RESEND_API_KEY`).
+- **XSS / URL injection**: React escaping + strict URL scheme check (`http:` / `https:` only) on wish-list item links + CSP headers.
+- **Wishlist reservation privacy**: Owner endpoint explicitly projects columns without `gift_reservations`.
+- **Clean draft handling**: Wizard draft in `sessionStorage` cleared immediately on successful `POST /api/groups` or sign-out.
+- **Optional bot protection**: Add Cloudflare Turnstile (free tier) to `/api/auth/otp/request` and `/api/join/:openToken` if spam appears.
+
+---
+
+## 8. Deployment Architecture (Zero-Cost Production Ready)
+
+```mermaid
+flowchart LR
+    User["Users (Desktop & Mobile)"] -->|HTTPS| Vercel["Vercel Hobby (Next.js SSR + API)"]
+    Vercel -->|TLS / Pooled URL| Neon["Neon Free Tier (PostgreSQL)"]
+    Vercel -->|HTTPS API| Resend["Resend Free Tier (Email)"]
+    GH["GitHub Repo + Actions"] -->|CI: lint, typecheck, Vitest, Playwright| Vercel
+    GH -->|Manual / CD| Migrate["drizzle-kit migrate"]
+    Migrate --> Neon
+```
+
+- **Local Development**: `pnpm dev` + local PostgreSQL (Docker Compose) + **Mailpit** (catches OTP/invite emails locally at zero cost) + `.env.local`.
+- **Staging / PR Previews**: Vercel automatic preview deploy + Neon ephemeral database branch per PR (free!).
+- **Production Free-Tier Limits & Scaling Path**:
+  - Vercel Hobby: generous for community/team Secret Santa usage; upgradeable to Pro or **self-hosted Docker** on any VPS/Fly.io/Railway with zero code changes (standard Next.js standalone build!).
+  - Neon Free: 0.5 GB easily stores tens of thousands of groups & participants (each 20-person group is only ~5–10 KB of rows).
+  - Resend Free (3,000 emails/mo): ~100–300 groups/mo via email; **open/copy/WhatsApp share links** allow unlimited free usage beyond email quota.
+  - **Observability**: Structured JSON server logs (never logging OTPs, tokens, or assignments) + optional Sentry free tier.
+
+---
+
+## 9. Phased Implementation Roadmap
+
+| Phase | Milestone | Deliverable | Verification Gate |
+|---|---|---|---|
+| **4.5 — Bootstrap** | Repo & DB setup | Next.js + TS + Tailwind + Drizzle + Neon/Docker + Mailpit + Zod + Vitest/Playwright | `lint`, `typecheck`, DB migration, health check pass |
+| **5A — Auth & Core Engine** | OTP auth + Matching engine | `/api/auth/*`, DB sessions, rate limiter, Hopcroft–Karp `feasibility.ts` + `draw.ts` | Unit tests covering $n=3..500$, opt-out, asymmetric, forced 2-cycle, impossible graphs, no self/excluded draws |
+| **5B — Setup Wizard** | 9-step creation flow | `/create` responsive desktop/mobile wizard + `sessionStorage` draft + `/api/groups` | Playwright E2E creates group end-to-end (incl. OTP via Mailpit) |
+| **5C — Management & Invites** | Organiser dashboard + Open/Token links | `/dashboard`, `/groups/[id]`, participant CRUD, exclusion editor, draw/redraw, copy/WhatsApp/email invites, `/j/[openToken]` | E2E: edit exclusions (valid + impossible), add/remove member, run draw, verify organiser cannot see matches |
+| **5D — Reveal & Wish Lists** | Private reveal + Wish lists | `/i/[token]` reveal card, recipient wish list, own wish list editor, anonymous gift reservations | E2E: two participants reveal privately, reserve gifts anonymously, owner cannot see reserver |
+| **5E — Polish & Deploy** | Accessibility, security audit, prod deploy | CSP/Origin headers, responsive QA (375px & 1280px), error boundaries, seed/demo mode, Vercel + Neon deploy | Full CI green, live smoke test with test emails |
+| **6 — Phase 2 Enhancements** | Optional parity features | Wish-list-only groups, reuse-last-year auto-exclusions, CSV bulk paste import, Google OAuth, anonymous giver↔receiver Q&A, static FAQ/AI helpdesk | Feature-flagged PRs |
+
+---
+
+## 10. Open Decisions for User Review
+Before writing any code, please confirm:
+1. **Stack confirmation**: Approve **Next.js (App Router, TS) + Tailwind/shadcn + Drizzle + PostgreSQL (Neon) + Resend + Vercel**?
+2. **OTP format**: Confirm **6-digit OTP** (stronger default) vs. Drawnames' 5-digit OTP?
+3. **Organiser match visibility**: Confirm strict privacy (**organiser can never see other people's secret assignments**, only who has opened their reveal)?
+4. **Exclusion mode default**: Mutual by default (easier UX for couples/families) with a toggle for one-way exclusions?
+5. **Email setup for dev/prod**: Start with **Mailpit/console logger** locally + **Resend** interface ready for production?

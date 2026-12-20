@@ -1,0 +1,221 @@
+﻿{
+  "url": "https://www.drawnames.in/retrieve",
+  "title": "Drawnames India | Wish Lists, Secret Santa, Gift Finder",
+  "lang": "en-IN",
+  "metaDescription": null,
+  "canonical": "https://www.drawnames.in/retrieve",
+  "headings": [
+    "H1: Celebrations"
+  ],
+  "mainText": "Celebrations Enter your email to receive a code to access your celebrations. or continue with",
+  "bodyTail": "Celebrations Enter your email to receive a code to access your celebrations. or continue with English αñ╣αñ┐αñ¿αÑìαñªαÑÇ Secret Santa Generator Secret Santa Online Holiday Calendar Gift Finder Secret Santa FAQ How does it work? Privacy Press Secret Santa Organiser The Drawnames Secret Santa App is available for iPhone and Android. ┬⌐ 2001-2026 Drawnames Create a new celebration Create a wish list Celebrations Wish lists Friends Gift Finder Sign in or create account",
+  "forms": [],
+  "inputs": [
+    {
+      "tag": "INPUT",
+      "type": "email",
+      "id": "email",
+      "name": "",
+      "placeholder": "Enter your email",
+      "checked": false,
+      "value": ""
+    },
+    {
+      "tag": "INPUT",
+      "type": "button",
+      "id": "",
+      "name": "",
+      "placeholder": "",
+      "checked": false,
+      "value": "Continue"
+    },
+    {
+      "tag": "INPUT",
+      "type": "button",
+      "id": "",
+      "name": "",
+      "placeholder": "",
+      "checked": false,
+      "value": ""
+    },
+    {
+      "tag": "INPUT",
+      "type": "button",
+      "id": "",
+      "name": "",
+      "placeholder": "",
+      "checked": false,
+      "value": ""
+    },
+    {
+      "tag": "INPUT",
+      "type": "button",
+      "id": "",
+      "name": "",
+      "placeholder": "",
+      "checked": false,
+      "value": ""
+    }
+  ],
+  "buttons": [
+    {
+      "tag": "BUTTON",
+      "type": "submit",
+      "id": "",
+      "text": "Menu",
+      "dataTestId": null
+    },
+    {
+      "tag": "INPUT",
+      "type": "button",
+      "id": "",
+      "text": "Continue",
+      "dataTestId": "button-continue-with-email"
+    },
+    {
+      "tag": "INPUT",
+      "type": "button",
+      "id": "",
+      "text": "",
+      "dataTestId": null
+    },
+    {
+      "tag": "INPUT",
+      "type": "button",
+      "id": "",
+      "text": "",
+      "dataTestId": null
+    },
+    {
+      "tag": "INPUT",
+      "type": "button",
+      "id": "",
+      "text": "",
+      "dataTestId": null
+    }
+  ],
+  "links": [
+    {
+      "text": "Drawnames India | Wish Lists, Secret Santa, Gift Finder",
+      "href": "/"
+    },
+    {
+      "text": "αñ╣αñ┐αñ¿αÑìαñªαÑÇ",
+      "href": "/retrieve?LId=ctGVHofHas3PnYpxCHVjlQ-"
+    },
+    {
+      "text": "Secret Santa Generator",
+      "href": "/secret-santa-generator"
+    },
+    {
+      "text": "Secret Santa Online",
+      "href": "/online-secret-santa"
+    },
+    {
+      "text": "Holiday Calendar",
+      "href": "/holiday-calendar"
+    },
+    {
+      "text": "Gift Finder",
+      "href": "/gift-finder"
+    },
+    {
+      "text": "Secret Santa",
+      "href": "/secret-santa"
+    },
+    {
+      "text": "FAQ",
+      "href": "/faq"
+    },
+    {
+      "text": "How does it work?",
+      "href": "/how-to-draw-names"
+    },
+    {
+      "text": "Privacy",
+      "href": "/privacy-and-terms-of-service"
+    },
+    {
+      "text": "Press",
+      "href": "/press"
+    },
+    {
+      "text": "Secret Santa Organiser",
+      "href": "/secret-santa-organiser"
+    },
+    {
+      "text": "",
+      "href": "https://www.facebook.com/drawnamesin-173736330849928"
+    },
+    {
+      "text": "",
+      "href": "https://www.youtube.com/@drawnamesuk"
+    },
+    {
+      "text": "",
+      "href": "/Redirect/To?uri=https%3A%2F%2Fapps.apple.com%2Fin%2Fapp%2Fdrawnames-secret-santa-app%2Fid932002377"
+    },
+    {
+      "text": "",
+      "href": "/Redirect/To?uri=https%3A%2F%2Fplay.google.com%2Fstore%2Fapps%2Fdetails%3Fid%3Dcom.meetrixonline.drawnames%26hl%3Den_IN"
+    },
+    {
+      "text": "Create a new celebration",
+      "href": "/new-celebration"
+    },
+    {
+      "text": "Create a wish list",
+      "href": "/my-wish-lists/create"
+    },
+    {
+      "text": "Celebrations",
+      "href": "/retrieve"
+    },
+    {
+      "text": "Wish lists",
+      "href": "/my-wish-lists"
+    },
+    {
+      "text": "Friends",
+      "href": "/friend/my-friends"
+    },
+    {
+      "text": "Sign in or create account",
+      "href": "/account/sign-in"
+    }
+  ],
+  "cfgSummary": {
+    "title": "Celebrations",
+    "introductionSegments": "[array 1]",
+    "otpTitle": null,
+    "otpIntroduction": "We sent a code to <strong>{0}</strong>. Enter it within 15 minutes to access your celebrations.",
+    "focusOn": "email",
+    "submitText": 0,
+    "submitAction": "/Account/CheckLogin",
+    "canRepeatPassword": false,
+    "canNavigateForgotPassword": true,
+    "canNavigateAddAccount": true,
+    "isEmailReadonly": false,
+    "googleClientId": "888392720776-m28sc9e6akr3imu3thsgev3a15ssalpn.apps.googleusercontent.com",
+    "facebookClientId": "174029314086135",
+    "redirectToUrl": null,
+    "mode": null,
+    "showInlineLabels": true,
+    "continuationUrl": "/account/my-groups",
+    "otp": {
+      "requestUrl": "/api/account/otp/create/email/",
+      "requestByIdUrl": "/api/account/otp/create/{0}",
+      "verifyUrl": "/api/account/otp/verify/"
+    },
+    "urls": {
+      "CheckCredentials": "/Account/CheckCredentials"
+    },
+    "enums": {},
+    "analyticsLogUrl": null,
+    "analyticsLogPath": null,
+    "analyticsLogTitle": null,
+    "gtmBaseId": "",
+    "altTheme": "summer",
+    "altThemeColor": "255, 194, 116"
+  }
+}

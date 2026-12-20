@@ -1,0 +1,104 @@
+# PROJECT STATUS — DrawNames Reverse-Engineering Investigation
+
+## Goal
+
+Reverse-engineer DrawNames (https://www.drawnames.in/) to produce evidence-backed documentation for building an independent full-stack Secret Santa platform with equivalent core functionality. Investigation only in this phase; no application code yet.
+
+## Constraints
+
+- Token budget: concise outputs; no full HTML or minified JS dumps.
+- No private accounts, no real invitations/emails, no OTP/credential/auth bypass, no copying proprietary assets/code/branding.
+- All embedded API keys and credentials redacted (`<REDACTED>`) in all reports.
+- All findings classified as **VERIFIED**, **INFERRED**, or **UNKNOWN**.
+- Existing evidence files preserved untouched.
+
+## Environment / REA Status
+
+- REA MCP connected: `rea` server 6.7.0 (`rea-agents` 6.7.0), 207 tools.
+- `reverse-engineer-anything` skill loaded.
+- Headless Chrome `155.0.8059.85` live at CDP endpoint `http://127.0.0.1:9222`.
+- Cached JS assets intact at `C:/Users/shelidus.r/AppData/Local/Temp/opencode/dn-assets` (35 files).
+- Exported REA evidence bundle intact at `C:/Users/shelidus.r/AppData/Local/Temp/opencode/rea-evidence-20261219.json` (~8.76 MB).
+
+## Progress
+
+### Phase 1 — Reconnaissance (completed)
+
+- [x] REA connection confirmed; browser target verified (`ev_ac6b5ed6...`).
+- [x] Homepage & 17+ public routes mapped (`research/bundle_scan_summary.json`, `research/page_configs_summary.txt`, `research/more_configs.txt`).
+- [x] Generator flow captured desktop + mobile from step 1 through step 9 OTP gate (`research/screenshots/`).
+- [x] Secondary public flows captured: `/new-celebration`, `/make-wish-lists`, `/my-wish-lists/create`, `/retrieve`, `/account/sign-in`.
+- [x] Inline config/domain model extracted (`research/modelconfig_detail.json`, `research/page_configs.json`).
+- [x] Runtime exclusions flow captured (`research/exclusions_continue_log.json`, `research/checkexcludes_meta.json`).
+
+### Phase 2 — Targeted Static Analysis & Public Gaps (completed)
+
+- [x] Static analysis of 35 cached JS bundles (`research/static_bundle_index.txt`, `research/static_core_details.txt`, `research/static_core_details2.txt`): API payloads, validation rules, HTTP status error handling, `sessionStorage` draft lifecycle, and 9-step generator state machine extracted.
+- [x] Public `/gift-finder` and `/faq` pages captured and summarized (`research/screenshots/desktop-gift-finder.png`, `research/screenshots/desktop-faq.png`, `research/page_gift_finder.json`, `research/page_faq.json`).
+
+### Phase 3 — Deliverables (completed)
+
+All six research reports generated in `research/` (redacted, VERIFIED/INFERRED/UNKNOWN tagged):
+
+- [x] `research/01-executive-summary-and-scope.md`
+- [x] `research/02-user-flows-and-ux.md`
+- [x] `research/03-domain-model-and-business-rules.md`
+- [x] `research/04-api-contracts-and-state-machine.md`
+- [x] `research/05-technical-architecture-and-security.md`
+- [x] `research/06-mvp-blueprint-and-unknowns.md`
+
+### Phase 4 — Architecture & Technology Selection (approved)
+
+- [x] Read `PROJECT_STATUS.md` and all six research reports.
+- [x] Designed clean-room architecture in `docs/architecture.md`.
+- [x] Approved decisions recorded: Next.js App Router + TS + Tailwind + shadcn/ui + Zod + Drizzle ORM + PostgreSQL (Neon) + Vercel; 6-digit OTP (10-min TTL); strict organiser privacy (never sees secret assignments); mutual exclusions default with optional one-way toggle; Mailpit/console adapter locally + Resend interface for production; separated feasibility checking & assignment generation with explicit randomness guarantees.
+
+### Phase 4.5 — Project Bootstrap (completed)
+
+- [x] Project scaffolded in workspace root (`package.json`, `tsconfig.json`, `next.config.ts`, `postcss.config.mjs`, `components.json`, `.gitignore`, `docker-compose.yml`).
+- [x] Dependencies installed via `npm install` (423 packages, Next.js `16.5.3`, React `19.3.1`, Tailwind `4.3.5`, Drizzle `0.45.4`, Zod `4.6.7`, Vitest `5.1.2`, Playwright `1.66.1`).
+- [x] Environment template (`.env.example`, zero real credentials) & lazy Zod validator (`src/lib/env.ts`).
+- [x] Database schema & initial migration generated (`src/lib/db/schema.ts`, `src/lib/db/index.ts`, `drizzle/0000_smart_mole_man.sql` — 11 tables, constraints, unique indexes, FKs).
+- [x] Pluggable `MailProvider` interface (`src/lib/mail/provider.ts`: `console`, `mailpit` placeholder, `resend` REST API).
+- [x] Foundation app shell & health endpoint (`src/app/layout.tsx`, `src/app/globals.css`, `src/app/page.tsx`, `src/app/api/health/route.ts`).
+- [x] Linting, formatting, and testing configured (`eslint.config.mjs`, `.prettierrc`, `.prettierignore`, `vitest.config.ts`, `playwright.config.ts`, `tests/unit/foundation.test.ts`, `tests/e2e/health.spec.ts`).
+- [x] `README.md` with local setup, migration, script, and deployment instructions.
+- [x] Verified: `npm run db:generate` ✅, `npm run typecheck` ✅, `npm run lint` ✅ (0 errors, 1 minor unused-arg warning in Mailpit placeholder), `npm run format` ✅, `npm run test` ✅ (2/2), `npm run build` ✅.
+- [ ] Not yet executed (requires runtime env): `npm run db:migrate` (needs Neon or local Postgres `DATABASE_URL`) and `npm run test:e2e` (needs Playwright browser install).
+
+### Phase 5 — Clean-Room Implementation (in progress)
+
+- [x] **Phase 5A (part 1) — Matching Engine** (DB- and UI-independent):
+  - `src/lib/matching/types.ts` — typed inputs, errors, Hall bottleneck witness, explicit `SamplingMethod`.
+  - `src/lib/matching/graph.ts` — directed bipartite graph builder (`mutual` default, `one_way` optional, input validation).
+  - `src/lib/matching/feasibility.ts` — deterministic Hopcroft–Karp exact feasibility check ($O(E\sqrt{V})$) + Hall's Marriage Theorem witness diagnostics.
+  - `src/lib/matching/draw.ts` — separate CSPRNG (`crypto.randomInt`) assignment generator: Tier 1 exact uniform Fisher–Yates rejection sampling (`uniform_rejection`), Tier 2 shuffled Hopcroft–Karp fallback (`fallback_non_uniform`, explicitly labeled non-uniform), optional `avoidTwoCycles`, strict post-condition `verifyAssignments`.
+  - `src/lib/matching/README.md` — randomness guarantees & uniformity proof sketch.
+  - `tests/unit/matching.test.ts` — 26 tests passing (validation, feasibility, Hall witness, unique forced cycle fallback, `avoidTwoCycles`, corrupted-assignment verifier, `n=500` performance, empirical uniformity checks on `n=3`/`n=4`, 250 random mutual/one-way fuzz graphs).
+  - Verified: `typecheck` ✅, `lint` ✅ (0 errors, 1 pre-existing warning in `mail/provider.ts`), `test` ✅ (28/28 in 1.18s; matching suite 385ms), `build` ✅.
+- [ ] Phase 5A (part 2): Shared Zod schemas, 6-digit OTP + DB session auth, capability invite token helpers, DB-backed rate limiting, Mailpit SMTP transport.
+- [ ] Phase 5B: 9-step creation wizard.
+- [ ] Phase 5C: Organiser dashboard, participants, exclusions, draw/redraw, invite links.
+- [ ] Phase 5D: Private assignment reveal, wish lists, anonymous gift reservations.
+- [ ] Phase 5E: Security/accessibility QA & Vercel/Neon deployment.
+
+## Key Evidence Files
+
+- **Reports (6)**: `research/01-*.md` through `research/06-*.md`.
+- **Screenshots (33)**: `research/screenshots/desktop-*.png` (22), `research/screenshots/mobile-*.png` (11).
+- **Data & Static Extracts**: `research/modelconfig_*.{json,txt}`, `research/bundle_scan_summary.json`, `research/api_scan.{json,txt}`, `research/exclusions_continue_log.json`, `research/checkexcludes_meta.json`, `research/page_*.{json,txt}`, `research/more_configs.txt`, `research/static_bundle_index.txt`, `research/static_core_details*.txt`, `research/assets_retrieve.json`, `research/loaded_assets.json`.
+- **Helper scripts**: `research/tools/*.mjs`, `research/tools/actions/*.js`.
+
+## Key REA Evidence IDs
+
+- `ev_179659ea...` initial `list_browser_targets`
+- `ev_320ad0c9...` homepage `inspect_web_page`
+- `ev_0e165791...` `capture_browser_scenario` goto `/secret-santa-generator`
+- `ev_5ac05102...` `inspect_web_page` `/secret-santa-generator`
+- `ev_ac6b5ed6...` recovery check `list_browser_targets`
+
+## Auth / Safety Boundaries
+
+- Stopped legitimately at Step 9 (`/secret-santa-generator`) 5-digit email OTP gate.
+- Post-OTP flows (`/lottery/add/finished`, `/account/my-groups`, `/friend/my-friends`, draw execution/reveal, invitation delivery) remain **UNKNOWN** (not bypassed).
+- All embedded Gift Finder Azure Function `?code=...` keys and OAuth client IDs are redacted as `<REDACTED>` in all reports (original raw captures preserved untouched).

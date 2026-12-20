@@ -1,0 +1,18 @@
+﻿
+=== /make-wish-lists === 200  Share wish lists keys=26
+URLS {"AddLotteryWishlistGroup":"/make-wish-lists"}
+WISH {}
+
+=== /account/my-groups === 302 /account/sign-in  keys=0
+
+=== /retrieve-last-year === 200  Drawnames India | Wish Lists, Secret Santa, Gift Finder&#xD;&#xA; keys=28
+URLS {"CheckCredentials":"/Account/CheckCredentials"}
+WISH {}
+
+=== /my-wish-lists/edit === 200  Wish lists keys=28
+URLS {"CheckCredentials":"/Account/CheckCredentials"}
+WISH {}
+
+=== /gift-finder === 200  All gifts - Gift finder keys=54
+URLS {"getSearchGifts":"https://gf-search.drawnames.in/api/SearchGifts?code=[REDACTED_AZURE_FUNCTION_KEY]","getDetailsGifts":"https://gf-details.drawnames.in/api/GiftDetail?code=[REDACTED_AZURE_FUNCTION_KEY]","getMerchants":"https://gf-merchants.drawnames.in/api/GetMerchants?code=[REDACTED_AZURE_FUNCTION_KEY]","getCategories":"https://gf-categories.drawnames.in/api/GetCategories?code=[REDACTED_AZURE_FUNCTION_KEY]","getWishGifts":"https://gf-wishgiftdetails.drawnames.in/api/WishGiftDetails?code=[REDACTED_AZURE_FUNCTION_KEY]","getSearchKeywords":"https://gf-searchkeywords.drawnames.in/api/SearchKeywords?code=[REDACTED_AZURE_FUNCTION_KEY]","redirectDetailsGifts":"https://www.drawnames.in/amazongifts/details","logDetailsGifts":"/gifts/getdetails","logSelectGift":"/api/amazongifts/logselect","logSelectSearchGift":"/api/amazongifts/logselectsearch","selectWishGifts":"https://gf-selectwishgift.drawnames.in/api/SelectWishGift?code=[REDACTED_AZURE_FUNCTION_KEY]","checkStaleVisit":"/api/amazongifts/checkstalevisit","getProfileInterests":"/api/profile/interests","getGiftRecommendations":"https://dningiftrecommendationsfa.azurewebsites.net/api/GetGiftRecommendations?code=[REDACTED_AZURE_FUNCTION_KEY]"}
+WISH {"addWishGift":"/api/eventwishlist/add-wishgift/","findOrCreateWishlist":"/api/eventwishlist/find-or-createwishlist","editWishlist":"/my-wish-lists/edit/","createWishlist":"/api/eventwishlist/createwishlist","deleteWishGift":"/api/eventwishlist/delete-wishgift/"}

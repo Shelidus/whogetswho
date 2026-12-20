@@ -1,0 +1,58 @@
+﻿
+=== / === 200  Drawnames India | Wish Lists, Secret Santa, Gift Finder&#xD;&#xA; keys=0
+
+=== /secret-santa-generator === 200  Secret Santa Generator - For hassle-free fun | Drawnames India keys=26
+URLS {"AddLottery":"/secret-santa-generator","RetrieveHistory":"/retrieve-last-year"}
+WISH {}
+
+=== /new-celebration === 200  Create a new celebration keys=12
+URLS {"LotteryAdd":"/secret-santa-generator","LotteryAddWishlistGroup":"/make-wish-lists"}
+WISH {}
+
+=== /retrieve === 200  Drawnames India | Wish Lists, Secret Santa, Gift Finder&#xD;&#xA; keys=28
+URLS {"CheckCredentials":"/Account/CheckCredentials"}
+WISH {}
+
+=== /retrieve-last-year === 200  Drawnames India | Wish Lists, Secret Santa, Gift Finder&#xD;&#xA; keys=28
+URLS {"CheckCredentials":"/Account/CheckCredentials"}
+WISH {}
+
+=== /my-wish-lists === 200  Wish lists keys=28
+URLS {"CheckCredentials":"/Account/CheckCredentials"}
+WISH {}
+
+=== /my-wish-lists/create === 200  Create a wish list keys=34
+URLS {}
+WISH {}
+
+=== /how-to-draw-names === 200  How to draw names online easily | drawnames India keys=0
+
+=== /faq === 200  FAQ keys=15
+URLS {"logHelpdeskAction":"/faq"}
+WISH {}
+
+=== /secret-santa-organiser === 200  Secret Santa Organiser - made simple | drawnames India keys=0
+
+=== /online-secret-santa === 200  Secret Santa Online made simple | drawnames India keys=0
+
+=== /gift-finder === 200  All gifts - Gift finder keys=54
+URLS {"getSearchGifts":"https://gf-search.drawnames.in/api/SearchGifts?code=[REDACTED_AZURE_FUNCTION_KEY]","getDetailsGifts":"https://gf-details.drawnames.in/api/GiftDetail?code=[REDACTED_AZURE_FUNCTION_KEY]","getMerchants":"https://gf-merchants.drawnames.in/api/GetMerchants?code=[REDACTED_AZURE_FUNCTION_KEY]","getCategories":"https://gf-categories.drawnames.in/api/GetCategories?code=[REDACTED_AZURE_FUNCTION_KEY]","getWishGifts":"https://gf-wishgiftdetails.drawnames.in/api/WishGiftDetails?code=[REDACTED_AZURE_FUNCTION_KEY]","getSearchKeywords":"https://gf-searchkeywords.drawnames.in/api/SearchKeywords?code=[REDACTED_AZURE_FUNCTION_KEY]","redirectDetailsGifts":"https://www.drawnames.in/amazongifts/details","logDetailsGifts":"/gifts/getdetails","logSelectGift":"/api/amazongifts/logselect","logSelectSearchGift":"/api/amazongifts/logselectsearch","selectWishGifts":"https://gf-selectwishgift.drawnames.in/api/SelectWishGift?code=[REDACTED_AZURE_FUNCTION_KEY]","checkStaleVisit":"/api/amazongifts/checkstalevisit","getProfileInterests":"/api/profile/interests","getGiftRecommendations":"https://dningiftrecommendationsfa.azurewebsites.net/api/GetGiftRecommendations?code=[REDACTED_AZURE_FUNCTION_KEY]"}
+WISH {"addWishGift":"/api/eventwishlist/add-wishgift/","findOrCreateWishlist":"/api/eventwishlist/find-or-createwishlist","editWishlist":"/my-wish-lists/edit/","createWishlist":"/api/eventwishlist/createwishlist","deleteWishGift":"/api/eventwishlist/delete-wishgift/"}
+
+=== /account/sign-in === 200  Sign in or create account keys=28
+URLS {"CheckCredentials":"/Account/CheckCredentials"}
+WISH {}
+
+=== /account/create === 404  HTTP/1.1 404 Object Not Found keys=0
+
+=== /secret-santa === 200  Secret Santa - fun for everyone | drawnames India keys=0
+
+=== /holiday-calendar === 200  Holiday Calendar keys=0
+
+=== /press === 200  Press Support keys=0
+
+=== /privacy-and-terms-of-service === 200  Privacy and Terms of Service keys=0
+
+=== /group === 404  HTTP/1.1 404 Object Not Found keys=0
+
+=== /my-friends === 404  HTTP/1.1 404 Object Not Found keys=0
