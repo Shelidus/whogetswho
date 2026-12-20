@@ -1,49 +1,50 @@
+import { isIP } from 'node:net';
 import { NextResponse } from 'next/server';
 
 /**
  * Verifies that mutating requests originate from the same host (CSRF defense
  * layered alongside `SameSite=Lax` HttpOnly cookies).
  *
- * Allows non-browser requests that omit `Origin` only when `Referer` matches or
- * in explicit server-to-server/test cases when neither header is present.
- * Browser POST/PUT/PATCH/DELETE requests always attach `Origin`.
+ * Browser requests must provide a matching Origin, or a same-origin Referer
+ * when Origin is absent. Headerless non-browser clients and unit tests remain
+ * supported; browser Fetch Metadata makes a missing origin fail closed.
  */
 export function isSameOriginRequest(request: Request, allowedOrigin?: string): boolean {
   const originHeader = request.headers.get('origin');
-  const hostHeader = request.headers.get('x-forwarded-host') ?? request.headers.get('host');
+  const expectedOrigin = getExpectedOrigin(request, allowedOrigin);
+  if (!expectedOrigin) return false;
 
-  if (!originHeader) {
-    // Reject cross-site Sec-Fetch-Site even if Origin was stripped.
-    const fetchSite = request.headers.get('sec-fetch-site');
-    if (fetchSite && fetchSite !== 'same-origin' && fetchSite !== 'none') {
+  const fetchSite = request.headers.get('sec-fetch-site');
+  if (fetchSite !== null && fetchSite !== 'same-origin') return false;
+
+  if (originHeader) {
+    try {
+      return new URL(originHeader).origin === expectedOrigin;
+    } catch {
       return false;
     }
-    return true;
   }
 
-  let parsedOrigin: URL;
-  try {
-    parsedOrigin = new URL(originHeader);
-  } catch {
-    return false;
-  }
-
-  if (allowedOrigin) {
+  const referer = request.headers.get('referer');
+  if (referer) {
     try {
-      const expected = new URL(allowedOrigin);
-      if (parsedOrigin.origin === expected.origin) {
-        return true;
-      }
+      return new URL(referer).origin === expectedOrigin;
     } catch {
-      // Ignore malformed configured origin and fall back to Host check.
+      return false;
     }
   }
 
-  if (!hostHeader) {
-    return false;
+  // Browser requests include Fetch Metadata; absence of all browser headers is
+  // permitted for server-to-server clients and tests that cannot send Origin.
+  return fetchSite === null;
+}
+
+function getExpectedOrigin(request: Request, allowedOrigin?: string): string | null {
+  try {
+    return new URL(allowedOrigin ?? request.url).origin;
+  } catch {
+    return null;
   }
-  const normalizedHost = hostHeader.split(',')[0]?.trim().toLowerCase();
-  return parsedOrigin.host.toLowerCase() === normalizedHost;
 }
 
 export function rejectCrossOrigin(): NextResponse {
@@ -54,14 +55,20 @@ export function rejectCrossOrigin(): NextResponse {
 }
 
 /**
- * Extracts a client IP best-effort from reverse-proxy headers for rate limiting.
+ * Extracts a client IP only when the deployment is configured with a known
+ * number of trusted reverse proxies. Forwarded headers are client-controlled
+ * unless the final trusted proxy overwrites/appends them as documented.
  */
-export function getClientIp(request: Request): string {
+export function getClientIp(request: Request, trustedProxyHops = 0): string {
+  if (!Number.isInteger(trustedProxyHops) || trustedProxyHops <= 0) return 'unknown';
+
   const forwarded = request.headers.get('x-forwarded-for');
-  if (forwarded) {
-    const first = forwarded.split(',')[0]?.trim();
-    if (first) return first;
-  }
-  const realIp = request.headers.get('x-real-ip')?.trim();
-  return realIp || 'unknown';
+  if (!forwarded) return 'unknown';
+
+  const chain = forwarded.split(',').map((part) => part.trim());
+  const clientIndex = chain.length - trustedProxyHops;
+  if (clientIndex < 0) return 'unknown';
+
+  const candidate = chain[clientIndex];
+  return candidate && isIP(candidate) !== 0 ? candidate : 'unknown';
 }

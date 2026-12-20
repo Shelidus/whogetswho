@@ -2,6 +2,7 @@ import {
   boolean,
   check,
   date,
+  foreignKey,
   index,
   integer,
   pgEnum,
@@ -22,6 +23,7 @@ export const excludeModeEnum = pgEnum('exclude_mode', ['none', 'manual', 'previo
 export const exclusionSourceEnum = pgEnum('exclusion_source', ['manual', 'previous_draw']);
 export const inviteStatusEnum = pgEnum('invite_status', ['pending', 'joined', 'opened_reveal']);
 export const otpPurposeEnum = pgEnum('otp_purpose', ['signin', 'create_group']);
+export const otpDeliveryStatusEnum = pgEnum('otp_delivery_status', ['pending', 'sent', 'failed']);
 
 // ---------------------------------------------------------------------------
 // Identity & Auth
@@ -57,6 +59,7 @@ export const otpChallenges = pgTable(
     email: text('email').notNull(),
     codeHash: text('code_hash').notNull(),
     purpose: otpPurposeEnum('purpose').notNull(),
+    deliveryStatus: otpDeliveryStatusEnum('delivery_status').default('sent').notNull(),
     attempts: integer('attempts').default(0).notNull(),
     expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
     consumedAt: timestamp('consumed_at', { withTimezone: true }),
@@ -99,21 +102,25 @@ export const groups = pgTable(
   ],
 );
 
-export const participants = pgTable('participants', {
-  id: uuid('id').defaultRandom().primaryKey(),
-  groupId: uuid('group_id')
-    .notNull()
-    .references(() => groups.id, { onDelete: 'cascade' }),
-  userId: uuid('user_id').references(() => users.id, { onDelete: 'set null' }),
-  name: text('name').notNull(),
-  email: text('email'),
-  participatesInDraw: boolean('participates_in_draw').default(true).notNull(),
-  isOrganiser: boolean('is_organiser').default(false).notNull(),
-  inviteTokenHash: text('invite_token_hash').notNull().unique(),
-  inviteStatus: inviteStatusEnum('invite_status').default('pending').notNull(),
-  revealedAt: timestamp('revealed_at', { withTimezone: true }),
-  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
-});
+export const participants = pgTable(
+  'participants',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    groupId: uuid('group_id')
+      .notNull()
+      .references(() => groups.id, { onDelete: 'cascade' }),
+    userId: uuid('user_id').references(() => users.id, { onDelete: 'set null' }),
+    name: text('name').notNull(),
+    email: text('email'),
+    participatesInDraw: boolean('participates_in_draw').default(true).notNull(),
+    isOrganiser: boolean('is_organiser').default(false).notNull(),
+    inviteTokenHash: text('invite_token_hash').notNull().unique(),
+    inviteStatus: inviteStatusEnum('invite_status').default('pending').notNull(),
+    revealedAt: timestamp('revealed_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [uniqueIndex('participants_group_id_id_unique').on(t.groupId, t.id)],
+);
 
 export const exclusions = pgTable(
   'exclusions',
@@ -122,17 +129,23 @@ export const exclusions = pgTable(
     groupId: uuid('group_id')
       .notNull()
       .references(() => groups.id, { onDelete: 'cascade' }),
-    giverId: uuid('giver_id')
-      .notNull()
-      .references(() => participants.id, { onDelete: 'cascade' }),
-    excludedReceiverId: uuid('excluded_receiver_id')
-      .notNull()
-      .references(() => participants.id, { onDelete: 'cascade' }),
+    giverId: uuid('giver_id').notNull(),
+    excludedReceiverId: uuid('excluded_receiver_id').notNull(),
     source: exclusionSourceEnum('source').default('manual').notNull(),
   },
   (t) => [
     check('exclusions_no_self', sql`${t.giverId} <> ${t.excludedReceiverId}`),
     uniqueIndex('exclusions_unique_pair').on(t.groupId, t.giverId, t.excludedReceiverId),
+    foreignKey({
+      columns: [t.groupId, t.giverId],
+      foreignColumns: [participants.groupId, participants.id],
+      name: 'exclusions_giver_same_group_fk',
+    }).onDelete('cascade'),
+    foreignKey({
+      columns: [t.groupId, t.excludedReceiverId],
+      foreignColumns: [participants.groupId, participants.id],
+      name: 'exclusions_receiver_same_group_fk',
+    }).onDelete('cascade'),
   ],
 );
 
@@ -148,12 +161,8 @@ export const assignments = pgTable(
     groupId: uuid('group_id')
       .notNull()
       .references(() => groups.id, { onDelete: 'cascade' }),
-    giverId: uuid('giver_id')
-      .notNull()
-      .references(() => participants.id, { onDelete: 'cascade' }),
-    receiverId: uuid('receiver_id')
-      .notNull()
-      .references(() => participants.id, { onDelete: 'cascade' }),
+    giverId: uuid('giver_id').notNull(),
+    receiverId: uuid('receiver_id').notNull(),
     drawRound: integer('draw_round').default(1).notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   },
@@ -161,6 +170,16 @@ export const assignments = pgTable(
     check('assignments_no_self', sql`${t.giverId} <> ${t.receiverId}`),
     uniqueIndex('assignments_unique_giver').on(t.groupId, t.giverId),
     uniqueIndex('assignments_unique_receiver').on(t.groupId, t.receiverId),
+    foreignKey({
+      columns: [t.groupId, t.giverId],
+      foreignColumns: [participants.groupId, participants.id],
+      name: 'assignments_giver_same_group_fk',
+    }).onDelete('cascade'),
+    foreignKey({
+      columns: [t.groupId, t.receiverId],
+      foreignColumns: [participants.groupId, participants.id],
+      name: 'assignments_receiver_same_group_fk',
+    }).onDelete('cascade'),
   ],
 );
 

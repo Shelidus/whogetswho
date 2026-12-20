@@ -45,7 +45,7 @@ export async function POST(request: Request) {
       email: parsed.data.email,
       purpose: parsed.data.purpose,
       code: parsed.data.code,
-      clientIp: getClientIp(request),
+      clientIp: getClientIp(request, env.TRUSTED_PROXY_HOPS),
     },
     {
       otpStore: createDrizzleOtpStore(),

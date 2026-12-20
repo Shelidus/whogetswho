@@ -17,6 +17,7 @@ export interface OtpChallengeRecord {
   email: string;
   codeHash: string;
   purpose: OtpPurpose;
+  deliveryStatus: 'pending' | 'sent' | 'failed';
   attempts: number;
   expiresAt: Date;
   consumedAt: Date | null;
@@ -25,14 +26,18 @@ export interface OtpChallengeRecord {
 
 export interface OtpStore {
   getLatestChallenge(email: string, purpose: OtpPurpose): Promise<OtpChallengeRecord | null>;
-  /** Invalidates active unconsumed challenges for `(email, purpose)` and inserts a new one atomically. */
-  replaceActiveChallenge(params: {
+  /** Reserves a pending challenge under a per-email/purpose PostgreSQL advisory lock. */
+  reserveChallenge(params: {
     email: string;
     purpose: OtpPurpose;
     codeHash: string;
     expiresAt: Date;
     now: Date;
-  }): Promise<OtpChallengeRecord>;
+  }): Promise<{ challenge: OtpChallengeRecord } | { cooldownSeconds: number }>;
+  /** Activates a pending challenge after delivery and invalidates earlier challenges atomically. */
+  completeDelivery(id: string, now: Date): Promise<boolean>;
+  /** Marks an undelivered challenge unusable while leaving prior sent codes untouched. */
+  failDelivery(id: string): Promise<void>;
   /**
    * Atomically increments `attempts` iff the challenge is unconsumed, unexpired,
    * and strictly below `maxAttempts`. Returns the updated challenge or `null`.
@@ -51,24 +56,45 @@ export function createDrizzleOtpStore(db = getDb()): OtpStore {
       const rows = await db
         .select()
         .from(otpChallenges)
-        .where(and(eq(otpChallenges.email, email), eq(otpChallenges.purpose, purpose)))
+        .where(
+          and(
+            eq(otpChallenges.email, email),
+            eq(otpChallenges.purpose, purpose),
+            eq(otpChallenges.deliveryStatus, 'sent'),
+          ),
+        )
         .orderBy(desc(otpChallenges.createdAt))
         .limit(1);
       return rows[0] ?? null;
     },
 
-    async replaceActiveChallenge({ email, purpose, codeHash, expiresAt, now }) {
+    async reserveChallenge({ email, purpose, codeHash, expiresAt, now }) {
       return db.transaction(async (tx) => {
-        await tx
-          .update(otpChallenges)
-          .set({ consumedAt: now })
-          .where(
-            and(
-              eq(otpChallenges.email, email),
-              eq(otpChallenges.purpose, purpose),
-              isNull(otpChallenges.consumedAt),
-            ),
-          );
+        const lockKey = `otp:${purpose}:${email}`;
+        await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))`);
+
+        const latestRows = await tx
+          .select()
+          .from(otpChallenges)
+          .where(and(eq(otpChallenges.email, email), eq(otpChallenges.purpose, purpose)))
+          .orderBy(desc(otpChallenges.createdAt))
+          .limit(1);
+        const latest = latestRows[0];
+        if (latest && latest.deliveryStatus !== 'failed') {
+          const elapsedSeconds = (now.getTime() - latest.createdAt.getTime()) / 1000;
+          if (elapsedSeconds < OTP_RESEND_COOLDOWN_SECONDS) {
+            return {
+              cooldownSeconds: Math.max(
+                1,
+                Math.ceil(OTP_RESEND_COOLDOWN_SECONDS - elapsedSeconds),
+              ),
+            };
+          }
+        }
+        const createdAt =
+          latest && latest.createdAt.getTime() >= now.getTime()
+            ? new Date(latest.createdAt.getTime() + 1)
+            : now;
 
         const inserted = await tx
           .insert(otpChallenges)
@@ -76,9 +102,10 @@ export function createDrizzleOtpStore(db = getDb()): OtpStore {
             email,
             purpose,
             codeHash,
+            deliveryStatus: 'pending',
             attempts: 0,
             expiresAt,
-            createdAt: now,
+            createdAt,
           })
           .returning();
 
@@ -86,8 +113,61 @@ export function createDrizzleOtpStore(db = getDb()): OtpStore {
         if (!row) {
           throw new Error('Failed to create OTP challenge.');
         }
-        return row;
+        return { challenge: row };
       });
+    },
+
+    async completeDelivery(id, now) {
+      return db.transaction(async (tx) => {
+        const currentRows = await tx
+          .select()
+          .from(otpChallenges)
+          .where(eq(otpChallenges.id, id))
+          .limit(1);
+        const current = currentRows[0];
+        if (!current || current.deliveryStatus !== 'pending') return false;
+
+        const lockKey = `otp:${current.purpose}:${current.email}`;
+        await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))`);
+        const latestRows = await tx
+          .select({ id: otpChallenges.id })
+          .from(otpChallenges)
+          .where(and(eq(otpChallenges.email, current.email), eq(otpChallenges.purpose, current.purpose)))
+          .orderBy(desc(otpChallenges.createdAt))
+          .limit(1);
+        if (latestRows[0]?.id !== id) {
+          await tx
+            .update(otpChallenges)
+            .set({ deliveryStatus: 'failed' })
+            .where(and(eq(otpChallenges.id, id), eq(otpChallenges.deliveryStatus, 'pending')));
+          return false;
+        }
+
+        await tx
+          .update(otpChallenges)
+          .set({ consumedAt: now })
+          .where(
+            and(
+              eq(otpChallenges.email, current.email),
+              eq(otpChallenges.purpose, current.purpose),
+              isNull(otpChallenges.consumedAt),
+              sql`${otpChallenges.id} <> ${id}`,
+            ),
+          );
+        const updated = await tx
+          .update(otpChallenges)
+          .set({ deliveryStatus: 'sent' })
+          .where(and(eq(otpChallenges.id, id), eq(otpChallenges.deliveryStatus, 'pending')))
+          .returning({ id: otpChallenges.id });
+        return updated.length === 1;
+      });
+    },
+
+    async failDelivery(id) {
+      await db
+        .update(otpChallenges)
+        .set({ deliveryStatus: 'failed' })
+        .where(and(eq(otpChallenges.id, id), eq(otpChallenges.deliveryStatus, 'pending')));
     },
 
     async claimAttempt(id, maxAttempts, now) {
@@ -97,6 +177,7 @@ export function createDrizzleOtpStore(db = getDb()): OtpStore {
         .where(
           and(
             eq(otpChallenges.id, id),
+            eq(otpChallenges.deliveryStatus, 'sent'),
             isNull(otpChallenges.consumedAt),
             gt(otpChallenges.expiresAt, now),
             lt(otpChallenges.attempts, maxAttempts),
@@ -110,7 +191,14 @@ export function createDrizzleOtpStore(db = getDb()): OtpStore {
       const rows = await db
         .update(otpChallenges)
         .set({ consumedAt: now })
-        .where(and(eq(otpChallenges.id, id), isNull(otpChallenges.consumedAt)))
+        .where(
+          and(
+            eq(otpChallenges.id, id),
+            eq(otpChallenges.deliveryStatus, 'sent'),
+            isNull(otpChallenges.consumedAt),
+            gt(otpChallenges.expiresAt, now),
+          ),
+        )
         .returning({ id: otpChallenges.id });
       return rows.length === 1;
     },
@@ -120,7 +208,8 @@ export function createDrizzleOtpStore(db = getDb()): OtpStore {
 export type RequestOtpResult =
   | { status: 'sent'; cooldownSeconds: number; expiresInSeconds: number }
   | { status: 'cooldown'; retryAfterSeconds: number }
-  | { status: 'rate_limited'; retryAfterSeconds: number };
+  | { status: 'rate_limited'; retryAfterSeconds: number }
+  | { status: 'delivery_failed' };
 
 export interface RequestOtpDeps {
   otpStore: OtpStore;
@@ -137,13 +226,15 @@ export async function requestEmailOtp(
   const email = params.email.trim().toLowerCase();
   const now = deps.now ?? new Date();
 
-  const ipLimit = await consumeRateLimit(
-    { key: `otp:req:ip:${params.clientIp}`, limit: OTP_IP_HOURLY_LIMIT, windowSeconds: 3600 },
-    deps.rateLimitStore,
-    now,
-  );
-  if (!ipLimit.allowed) {
-    return { status: 'rate_limited', retryAfterSeconds: ipLimit.retryAfterSeconds };
+  if (params.clientIp !== 'unknown') {
+    const ipLimit = await consumeRateLimit(
+      { key: `otp:req:ip:${params.clientIp}`, limit: OTP_IP_HOURLY_LIMIT, windowSeconds: 3600 },
+      deps.rateLimitStore,
+      now,
+    );
+    if (!ipLimit.allowed) {
+      return { status: 'rate_limited', retryAfterSeconds: ipLimit.retryAfterSeconds };
+    }
   }
 
   const emailLimit = await consumeRateLimit(
@@ -155,28 +246,20 @@ export async function requestEmailOtp(
     return { status: 'rate_limited', retryAfterSeconds: emailLimit.retryAfterSeconds };
   }
 
-  const latest = await deps.otpStore.getLatestChallenge(email, params.purpose);
-  if (latest) {
-    const elapsedSeconds = (now.getTime() - latest.createdAt.getTime()) / 1000;
-    if (elapsedSeconds < OTP_RESEND_COOLDOWN_SECONDS) {
-      return {
-        status: 'cooldown',
-        retryAfterSeconds: Math.max(1, Math.ceil(OTP_RESEND_COOLDOWN_SECONDS - elapsedSeconds)),
-      };
-    }
-  }
-
   const code = generateOtpCode();
   const codeHash = hashOtpCode(email, params.purpose, code, deps.otpSecret);
   const expiresAt = new Date(now.getTime() + OTP_TTL_SECONDS * 1000);
 
-  await deps.otpStore.replaceActiveChallenge({
+  const reservation = await deps.otpStore.reserveChallenge({
     email,
     purpose: params.purpose,
     codeHash,
     expiresAt,
     now,
   });
+  if ('cooldownSeconds' in reservation) {
+    return { status: 'cooldown', retryAfterSeconds: reservation.cooldownSeconds };
+  }
 
   const emailMessage = buildOtpEmail({
     to: email,
@@ -185,13 +268,36 @@ export async function requestEmailOtp(
     expiresInMinutes: Math.floor(OTP_TTL_SECONDS / 60),
   });
   // Never log `code` or `emailMessage.text`.
-  await deps.mailProvider.send(emailMessage);
+  try {
+    await deps.mailProvider.send(emailMessage);
+    const activated = await deps.otpStore.completeDelivery(reservation.challenge.id, now);
+    if (!activated) {
+      await deps.otpStore.failDelivery(reservation.challenge.id);
+      await releaseRequestLimits(email, params.clientIp, deps.rateLimitStore, now);
+      return { status: 'delivery_failed' };
+    }
+  } catch {
+    await deps.otpStore.failDelivery(reservation.challenge.id);
+    await releaseRequestLimits(email, params.clientIp, deps.rateLimitStore, now);
+    return { status: 'delivery_failed' };
+  }
 
   return {
     status: 'sent',
     cooldownSeconds: OTP_RESEND_COOLDOWN_SECONDS,
     expiresInSeconds: OTP_TTL_SECONDS,
   };
+}
+
+async function releaseRequestLimits(
+  email: string,
+  clientIp: string,
+  store: RateLimitStore,
+  now: Date,
+): Promise<void> {
+  const keys = [`otp:req:email:${email}`];
+  if (clientIp !== 'unknown') keys.push(`otp:req:ip:${clientIp}`);
+  await Promise.all(keys.map((key) => store.releaseOne(key, now)));
 }
 
 export type VerifyOtpResult =
@@ -217,13 +323,15 @@ export async function verifyEmailOtp(
   const code = params.code.trim();
   const now = deps.now ?? new Date();
 
-  const ipLimit = await consumeRateLimit(
-    { key: `otp:verify:ip:${params.clientIp}`, limit: 30, windowSeconds: 900 },
-    deps.rateLimitStore,
-    now,
-  );
-  if (!ipLimit.allowed) {
-    return { status: 'rate_limited', retryAfterSeconds: ipLimit.retryAfterSeconds };
+  if (params.clientIp !== 'unknown') {
+    const ipLimit = await consumeRateLimit(
+      { key: `otp:verify:ip:${params.clientIp}`, limit: 30, windowSeconds: 900 },
+      deps.rateLimitStore,
+      now,
+    );
+    if (!ipLimit.allowed) {
+      return { status: 'rate_limited', retryAfterSeconds: ipLimit.retryAfterSeconds };
+    }
   }
 
   const latest = await deps.otpStore.getLatestChallenge(email, params.purpose);

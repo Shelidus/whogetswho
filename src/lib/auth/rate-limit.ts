@@ -1,4 +1,4 @@
-import { sql } from 'drizzle-orm';
+import { and, eq, gt, sql } from 'drizzle-orm';
 import { getDb } from '@/lib/db';
 import { rateLimits } from '@/lib/db/schema';
 
@@ -23,6 +23,8 @@ export interface RateLimitStore {
     windowSeconds: number,
     now: Date,
   ): Promise<{ count: number; windowResetAt: Date }>;
+  /** Decrements one previously consumed attempt in its still-active window. */
+  releaseOne(key: string, now: Date): Promise<void>;
 }
 
 /**
@@ -57,6 +59,13 @@ export function createDrizzleRateLimitStore(db = getDb()): RateLimitStore {
         throw new Error('Failed to update rate limit counter.');
       }
       return row;
+    },
+
+    async releaseOne(key, now) {
+      await db
+        .update(rateLimits)
+        .set({ count: sql`GREATEST(${rateLimits.count} - 1, 0)` })
+        .where(and(eq(rateLimits.key, key), gt(rateLimits.windowResetAt, now)));
     },
   };
 }

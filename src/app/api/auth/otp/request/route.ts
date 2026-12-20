@@ -40,7 +40,7 @@ export async function POST(request: Request) {
     {
       email: parsed.data.email,
       purpose: parsed.data.purpose,
-      clientIp: getClientIp(request),
+      clientIp: getClientIp(request, env.TRUSTED_PROXY_HOPS),
     },
     {
       otpStore: createDrizzleOtpStore(),
@@ -73,6 +73,18 @@ export async function POST(request: Request) {
         retryAfterSeconds: result.retryAfterSeconds,
       },
       { status: 429, headers: { 'Retry-After': String(result.retryAfterSeconds) } },
+    );
+  }
+
+  if (result.status === 'delivery_failed') {
+    return NextResponse.json(
+      {
+        error: {
+          code: 'OTP_DELIVERY_FAILED',
+          message: 'We could not deliver your verification code. Please try again shortly.',
+        },
+      },
+      { status: 503, headers: { 'Retry-After': '1' } },
     );
   }
 

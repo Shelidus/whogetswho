@@ -1,8 +1,8 @@
-# PROJECT STATUS — DrawNames Reverse-Engineering Investigation
+# PROJECT STATUS — Secret Santa Planner
 
 ## Goal
 
-Reverse-engineer DrawNames (https://www.drawnames.in/) to produce evidence-backed documentation for building an independent full-stack Secret Santa platform with equivalent core functionality. Investigation only in this phase; no application code yet.
+The public-boundary DrawNames investigation and clean-room requirements documentation are complete. Development is in progress on an independent full-stack Secret Santa platform; proprietary assets, branding, and code are not used.
 
 ## Constraints
 
@@ -76,11 +76,25 @@ All six research reports generated in `research/` (redacted, VERIFIED/INFERRED/U
   - `src/lib/matching/README.md` — randomness guarantees & uniformity proof sketch.
   - `tests/unit/matching.test.ts` — 26 tests passing (validation, feasibility, Hall witness, unique forced cycle fallback, `avoidTwoCycles`, corrupted-assignment verifier, `n=500` performance, empirical uniformity checks on `n=3`/`n=4`, 250 random mutual/one-way fuzz graphs).
   - Verified: `typecheck` ✅, `lint` ✅ (0 errors, 1 pre-existing warning in `mail/provider.ts`), `test` ✅ (28/28 in 1.18s; matching suite 385ms), `build` ✅.
-- [ ] Phase 5A (part 2): Shared Zod schemas, 6-digit OTP + DB session auth, capability invite token helpers, DB-backed rate limiting, Mailpit SMTP transport.
+- [x] **Phase 5A (part 2) — Security Hardening & API Foundations**:
+  - Trusted-proxy-aware client IP extraction (`TRUSTED_PROXY_HOPS`, default `0`; forwarded addresses are ignored unless proxy hops are explicitly configured). IP-based OTP throttles are skipped for unknown IPs; per-email and per-challenge limits remain active. Strict browser Origin/Referer + Fetch Metadata checks are enforced.
+  - OTP requests reserve challenges under a PostgreSQL advisory lock; only successfully delivered challenges become verifiable. Failed deliveries are marked unusable and request quotas refunded for a retry.
+  - Assignment and exclusion participant references now use composite same-group foreign keys. New forward migration: `drizzle/0002_productive_karen_page.sql` (generated, not applied to a database).
+  - Per-response nonce CSP via the Next.js 16 `src/proxy.ts` convention; development-only `unsafe-eval`, no `unsafe-inline`. The root layout awaits `connection()` so Next can attach the nonce; all app pages are dynamic rather than statically prerendered.
+  - Added unit coverage for proxy header spoofing/missing IP, Origin policy, OTP concurrency/delivery failure, schema FK metadata, and CSP directives.
+  - Verified: `npm run typecheck` ✅, `npm run lint` ✅, `npm run test` ✅ (59/59), `npm run build` ✅, `npm run db:generate` ✅.
+  - Not run: `npm run db:migrate`, `npm run test:e2e`, and real SMTP/provider delivery. Same-group FK behavior is covered by schema metadata tests; database-level insertion rejection remains unverified until migration is applied and an integration test is run.
 - [ ] Phase 5B: 9-step creation wizard.
 - [ ] Phase 5C: Organiser dashboard, participants, exclusions, draw/redraw, invite links.
 - [ ] Phase 5D: Private assignment reveal, wish lists, anonymous gift reservations.
 - [ ] Phase 5E: Security/accessibility QA & Vercel/Neon deployment.
+
+### Current Verification Boundaries
+
+- Latest verification was local typecheck, lint, Vitest unit tests, production build, and Drizzle migration generation only.
+- No production database was accessed, no migration was applied, and no real email provider was contacted.
+- Production deployments must set `TRUSTED_PROXY_HOPS` to the actual trusted chain length only when the edge proxy sanitizes/appends `X-Forwarded-For`; otherwise IP-based OTP throttles remain unavailable by design.
+- The six reports under `research/` and `docs/architecture.md` remain preserved; this status file records implementation progress separately from the completed research.
 
 ## Key Evidence Files
 
