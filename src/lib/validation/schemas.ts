@@ -9,6 +9,7 @@ export const MIN_SIZE_FOR_EXCLUSIONS = 4;
 export const MESSAGE_MAX_LENGTH = 2048;
 export const OTP_LENGTH = 6;
 export const MAX_BUDGET_MINOR = 50_000_000; // ₹5,00,000 in paise (generous upper cap)
+export const MAX_GROUP_BUDGET_MINOR = 5_000_000; // ₹50,000 in paise, per researched group budget tiers
 
 export const GROUP_TYPES = ['draw', 'wishlist_only'] as const;
 export const GROUP_STATUSES = ['draft', 'open', 'drawn', 'archived'] as const;
@@ -74,6 +75,11 @@ export const currencyCodeSchema = z
   .trim()
   .toUpperCase()
   .regex(/^[A-Z]{3}$/, 'Currency must be a 3-letter ISO code.');
+
+const calendarDateSchema = isoDateSchema.refine((value) => {
+  const parsed = new Date(`${value}T00:00:00.000Z`);
+  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+}, 'Enter a real calendar date.');
 
 // ---------------------------------------------------------------------------
 // User & Auth Schemas
@@ -199,6 +205,44 @@ export const groupUpdateSchema = z
     currency: currencyCodeSchema.optional(),
     message: z.string().trim().max(MESSAGE_MAX_LENGTH).nullable().optional(),
   })
+  .refine((data) => Object.keys(data).length > 0, {
+    message: 'Provide at least one field to update.',
+  });
+
+/** Metadata-only creation; participants and exclusions are separate future APIs. */
+export const managedGroupCreateSchema = z
+  .object({
+    type: z.enum(GROUP_TYPES).default('draw'),
+    title: z.string().trim().min(1, 'Enter a group name.').max(120),
+    occasion: z.string().trim().min(1, 'Select an event type.').max(80),
+    eventDate: calendarDateSchema.nullable().optional(),
+    budgetMinor: z.number().int().min(0).max(MAX_GROUP_BUDGET_MINOR).nullable().optional(),
+    currency: currencyCodeSchema.default('INR'),
+    description: z.string().trim().max(MESSAGE_MAX_LENGTH).nullable().optional(),
+    excludeMode: z.enum(['none', 'manual']).default('none'),
+  })
+  .strict()
+  .superRefine((group, ctx) => {
+    if (group.type === 'wishlist_only' && group.excludeMode !== 'none') {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['excludeMode'],
+        message: 'Wish-list-only groups do not use draw exclusions.',
+      });
+    }
+  });
+
+export const managedGroupUpdateSchema = z
+  .object({
+    title: z.string().trim().min(1).max(120).optional(),
+    occasion: z.string().trim().min(1).max(80).optional(),
+    eventDate: calendarDateSchema.nullable().optional(),
+    budgetMinor: z.number().int().min(0).max(MAX_GROUP_BUDGET_MINOR).nullable().optional(),
+    currency: currencyCodeSchema.optional(),
+    description: z.string().trim().max(MESSAGE_MAX_LENGTH).nullable().optional(),
+    excludeMode: z.enum(['none', 'manual']).optional(),
+  })
+  .strict()
   .refine((data) => Object.keys(data).length > 0, {
     message: 'Provide at least one field to update.',
   });

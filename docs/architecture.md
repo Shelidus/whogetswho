@@ -228,11 +228,13 @@ erDiagram
 | Method | Path | Auth | Request | Response / Notes |
 |---|---|---|---|---|
 | `POST` | `/api/groups/validate-exclusions` | Public (RL) | `{ memberIds[], exclusions[] }` | `200 { feasible: true }` or `422 { feasible: false, reason }` (stateless pre-check for wizard, inspired by **[DN-VERIFIED]** `/lottery/checkexcludes` + client timestamp guard) |
-| `POST` | `/api/groups` | Session | `{ type, title, occasion, eventDate, budgetMinor, currency, message, participants[], exclusions[], excludeMode }` | `201 { group, participants[], openJoinUrl }` — atomic DB transaction; validates exclusion feasibility before commit |
-| `GET` | `/api/groups` | Session | — | `200 { organising[], participating[] }` |
-| `GET` | `/api/groups/:groupId` | Organiser or Member | — | `200` (organiser gets roster + invite statuses + exclusions + **never** secret assignments; member gets group info + own status) |
-| `PATCH` | `/api/groups/:groupId` | Organiser | Partial metadata (`title`, `occasion`, `eventDate`, `budgetMinor`, `message`) | `200 { group }` |
-| `POST` | `/api/groups/:groupId/archive` | Organiser | `{}` | `200 { status: "archived" }` |
+| `POST` | `/api/groups` | Session | `{ type?, title, occasion, eventDate?, budgetMinor?, currency?, description?, excludeMode? }` | `201 { group, participantCount: 0 }` — transactionally creates metadata only; organiser ID comes from session |
+| `GET` | `/api/groups?page=1&limit=20` | Session | Pagination query | `200 { groups[], pagination }` — owned groups only, newest first, includes participant counts |
+| `GET` | `/api/groups/:groupId` | Organiser | — | `200 { group, participants[], participantCount }`; inaccessible groups return `404`; participant projection excludes emails/tokens and **never** returns secret assignments |
+| `PATCH` | `/api/groups/:groupId` | Organiser | Partial metadata (`title`, `occasion`, `eventDate`, `budgetMinor`, `currency`, `description`, `excludeMode`) | `200 { group }`; editable only while status is `draft` or `open` |
+| `POST` | `/api/groups/:groupId/archive` | Organiser | `{}` | `200 { status: "archived", alreadyArchived }`; idempotent and preserves participants/history |
+
+**Phase 5B API boundary:** `occasion` is free text because the schema has no event-type enum; budgets are one optional `budgetMinor` integer because there are no separate minimum/maximum columns. `description` maps to the existing `groups.message` column. Group creation does not create participants or exclusions; those remain separate, not-yet-implemented management operations. No `DELETE` endpoint is provided because the approved domain rules do not authorize deleting historical groups.
 
 ### Participants & Invitations
 | Method | Path | Auth | Request | Response / Notes |
@@ -420,8 +422,8 @@ flowchart LR
 |---|---|---|---|
 | **4.5 — Bootstrap** | Repo & DB setup | Next.js + TS + Tailwind + Drizzle + Neon/Docker + Mailpit + Zod + Vitest/Playwright | `lint`, `typecheck`, DB migration, health check pass |
 | **5A — Auth & Core Engine** | OTP auth + Matching engine | `/api/auth/*`, DB sessions, rate limiter, Hopcroft–Karp `feasibility.ts` + `draw.ts` | Unit tests covering $n=3..500$, opt-out, asymmetric, forced 2-cycle, impossible graphs, no self/excluded draws |
-| **5B — Setup Wizard** | 9-step creation flow | `/create` responsive desktop/mobile wizard + `sessionStorage` draft + `/api/groups` | Playwright E2E creates group end-to-end (incl. OTP via Mailpit) |
-| **5C — Management & Invites** | Organiser dashboard + Open/Token links | `/dashboard`, `/groups/[id]`, participant CRUD, exclusion editor, draw/redraw, copy/WhatsApp/email invites, `/j/[openToken]` | E2E: edit exclusions (valid + impossible), add/remove member, run draw, verify organiser cannot see matches |
+| **5B — Group Management API** | Authenticated group lifecycle | Transactional metadata create, organiser-scoped paginated list, private details, editable-state PATCH, idempotent archive; no delete | Unit contracts pass; PostgreSQL integration and E2E remain pending |
+| **5C — Wizard & Organiser Operations** | Creation UX and group operations | `/create`, `/dashboard`, `/groups/[id]`, participant CRUD, exclusion editor, draw/redraw, copy/WhatsApp/email invites, `/j/[openToken]` | E2E: create group, edit exclusions (valid + impossible), add/remove member, run draw, verify organiser cannot see matches |
 | **5D — Reveal & Wish Lists** | Private reveal + Wish lists | `/i/[token]` reveal card, recipient wish list, own wish list editor, anonymous gift reservations | E2E: two participants reveal privately, reserve gifts anonymously, owner cannot see reserver |
 | **5E — Polish & Deploy** | Accessibility, security audit, prod deploy | CSP/Origin headers, responsive QA (375px & 1280px), error boundaries, seed/demo mode, Vercel + Neon deploy | Full CI green, live smoke test with test emails |
 | **6 — Phase 2 Enhancements** | Optional parity features | Wish-list-only groups, reuse-last-year auto-exclusions, CSV bulk paste import, Google OAuth, anonymous giver↔receiver Q&A, static FAQ/AI helpdesk | Feature-flagged PRs |

@@ -3,6 +3,7 @@
 An independent, clean-room full-stack Secret Santa & gift exchange platform built with **Next.js (App Router, TypeScript)**, **Tailwind CSS**, **shadcn/ui**, **Zod**, **Drizzle ORM**, and **PostgreSQL (Neon)**.
 
 See [docs/architecture.md](docs/architecture.md) for the approved architecture, schema, matching engine guarantees, and security design.
+See [docs/api-groups.md](docs/api-groups.md) for implemented group-management API contracts and current limitations.
 
 ## Key Design Principles
 
@@ -78,6 +79,10 @@ See [docs/architecture.md](docs/architecture.md) for the approved architecture, 
 | `npm run db:migrate`              | Apply SQL migrations to PostgreSQL          |
 | `npm run db:studio`               | Open Drizzle Studio database inspector      |
 
+## Implemented Group APIs
+
+The authenticated group API supports metadata creation, organiser-scoped listing with pagination, organiser-only detail, updates while a group is `draft` or `open`, and idempotent archival. See [docs/api-groups.md](docs/api-groups.md) for request/response semantics and the intentional exclusion of participant/exclusion management and deletion.
+
 ## Deployment (Vercel + Neon + Resend)
 
 1. Provision a free Neon PostgreSQL project and copy its pooled `DATABASE_URL`.
@@ -92,5 +97,5 @@ See [docs/architecture.md](docs/architecture.md) for the approved architecture, 
 - `src/lib/mail/` — Pluggable `MailProvider` (`console`, `mailpit`, `resend`)
 - `src/lib/env.ts` — Zod-validated lazy environment loader
 - `tests/` — Vitest unit tests (`tests/unit`) and Playwright E2E specs (`tests/e2e`)
-- `docs/` — Architecture documentation (`docs/architecture.md`)
+- `docs/` — Architecture and API documentation (`docs/architecture.md`, `docs/api-groups.md`)
 - `research/` — Prior clean-room requirements research

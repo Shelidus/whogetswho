@@ -84,17 +84,26 @@ All six research reports generated in `research/` (redacted, VERIFIED/INFERRED/U
   - Added unit coverage for proxy header spoofing/missing IP, Origin policy, OTP concurrency/delivery failure, schema FK metadata, and CSP directives.
   - Verified: `npm run typecheck` ✅, `npm run lint` ✅, `npm run test` ✅ (59/59), `npm run build` ✅, `npm run db:generate` ✅.
   - Not run: `npm run db:migrate`, `npm run test:e2e`, and real SMTP/provider delivery. Same-group FK behavior is covered by schema metadata tests; database-level insertion rejection remains unverified until migration is applied and an integration test is run.
-- [ ] Phase 5B: 9-step creation wizard.
+- [x] **Phase 5B (API scope) — Group Management APIs**:
+  - Added authenticated metadata-only create/list/detail/update/archive endpoints. Creation takes organiser identity from the session, is transaction-backed, and starts the group in `open` status.
+  - Listing is owner-scoped, paginated (`page`, `limit`), newest first, and includes participant counts. Detail and mutations enforce ownership; inaccessible group IDs return 404.
+  - Updates allow only editable metadata while status is `draft` or `open`. Archival is idempotent and preserves group/history rows. No deletion endpoint was added because historical deletion is not authorized by the approved domain rules.
+  - Safe participant detail projections omit email/token data; group responses never include assignments. Group mutations use the shared Origin/CSRF policy.
+  - Added focused API-handler tests for create/auth/CSRF/validation/budget, pagination and owner isolation, edit lifecycle, archive/history preservation, assignment secrecy, and generic store failure responses.
+  - Verified: `npm run typecheck` ✅, `npm run lint` ✅, `npm run test` ✅ (74/74 across 8 files), `npm run build` ✅, `git diff --check` ✅.
+  - API contracts: `docs/api-groups.md`. Metadata-only creation is intentional: participant/exclusion management and frontend wizard work remain out of scope.
+- [ ] Phase 5B (frontend): 9-step creation wizard.
 - [ ] Phase 5C: Organiser dashboard, participants, exclusions, draw/redraw, invite links.
 - [ ] Phase 5D: Private assignment reveal, wish lists, anonymous gift reservations.
 - [ ] Phase 5E: Security/accessibility QA & Vercel/Neon deployment.
 
 ### Current Verification Boundaries
 
-- Latest verification was local typecheck, lint, Vitest unit tests, production build, and Drizzle migration generation only.
+- Phase 5B verification was local typecheck, lint, Vitest unit tests, production build, and `git diff --check`. Drizzle migration generation was verified during Phase 5A.
 - No production database was accessed, no migration was applied, and no real email provider was contacted.
 - Production deployments must set `TRUSTED_PROXY_HOPS` to the actual trusted chain length only when the edge proxy sanitizes/appends `X-Forwarded-For`; otherwise IP-based OTP throttles remain unavailable by design.
 - The six reports under `research/` and `docs/architecture.md` remain preserved; this status file records implementation progress separately from the completed research.
+- Phase 5B group API behavior is currently verified with unit-level handler/store fakes only. Apply migrations manually to a configured test database and add/run live PostgreSQL integration tests before deployment; E2E is also pending.
 
 ## Key Evidence Files
 
