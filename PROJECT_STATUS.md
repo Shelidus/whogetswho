@@ -100,7 +100,15 @@ All six research reports generated in `research/` (redacted, VERIFIED/INFERRED/U
   - Added `tests/unit/wizard.test.ts` (16 tests): step transitions/clamping, value preservation, patch/hydrate/reset, serialization round-trip, malformed-draft filtering, and URL step parsing/resolution/updating.
   - Verified: `npm run typecheck` ✅, `npm run lint` ✅ (0 errors, 0 warnings), `npm run test` ✅ (90/90 across 9 files), `npm run build` ✅, Prettier check on touched files ✅, `git diff --check` ✅.
   - Scope limited to the foundation: the nine step forms remain placeholders; no API, database schema, auth, matching-engine, or Phase 5C changes were made. Browser E2E visual/interaction verification was not run.
-- [ ] Phase 5B (frontend): 9-step creation wizard step forms (foundation complete in 5B.1).
+- [x] **Phase 5B (frontend) — Nine-Step Creation Wizard**:
+  - Implemented all nine step forms (`step-organiser.tsx`, `step-participants.tsx`, `step-exclusions.tsx`, `step-event.tsx`, `step-event-date.tsx`, `step-budget.tsx`, `step-message.tsx`, `step-email.tsx`, `step-confirm.tsx`) using research-supported labels, fields, constraints, and validation messages.
+  - Added `catalog.ts`, `model.ts`, `validation.ts`, `review.ts`, `persistence.ts`, and `api.ts` under `src/lib/wizard/`. Central state now tracks exclusion mode/direction; OTP codes are never serialized or restored from browser storage.
+  - Per-step validation covers organiser/participant names (including duplicate/email-like checks and 3–500 participant rules), mutual/one-way exclusions with matching-feasibility checks, 11 event presets and celebration-name rules, calendar date validation, occasion/budget limits (up to ₹50,000), message rules (up to 2,048 chars), client email checks, and 6-digit OTP format. Reachability/completion helpers block invalid forward/direct navigation; blocked sidebar clicks jump to the earliest incomplete step and focus its errors.
+  - `WizardShell` now connects all forms to central state with Back/Continue, safe `?step=` history/popstate handling, value preservation, reload draft restoration, focus management, responsive layout, and honest autosave-failure messaging. Confirmation provides full review with Edit links, explicit OTP request/verify actions with cooldown and stale-email/401 reset handling, metadata-only `POST /api/groups` save, and an explicit verification/persistence boundary note.
+  - Extended `src/app/create/wizard.css` with MerryMeet-branded responsive styles for forms, option cards, exclusions, review, alerts, success, focus states, and reduced-motion support.
+  - Added `tests/unit/wizard-validation.test.ts` and `tests/unit/wizard-flow.test.ts`, and extended `tests/unit/wizard.test.ts`: 125 tests across 11 files cover catalog/formatting, model/exclusions, per-step validation, reachability/progress/review, draft persistence, navigation safety, and mocked OTP/group API contracts.
+  - Verified: `npm run typecheck` ✅, `npm run lint` ✅ (0 errors, 0 warnings), `npm run test` ✅ (125/125 across 11 files), `npm run build` ✅, Prettier check on touched files ✅, `git diff --check` ✅.
+  - Backend-dependent / not implemented: no participant or exclusion persistence APIs and no wizard draft-submission/completion API exist, so saving creates metadata-only groups (`participantCount: 0`) and does not store participants, exclusions, or invitations. No schema, migration, or API endpoint changes were made; real email delivery, OTP bypass/simulation, and full post-verification setup remain out of scope.
 - [ ] Phase 5C: Organiser dashboard, participants, exclusions, draw/redraw, invite links.
 - [ ] Phase 5D: Private assignment reveal, wish lists, anonymous gift reservations.
 - [ ] Phase 5E: Security/accessibility QA & Vercel/Neon deployment.
@@ -108,11 +116,13 @@ All six research reports generated in `research/` (redacted, VERIFIED/INFERRED/U
 ### Current Verification Boundaries
 
 - Phase 5B and 5B.1 verification was local typecheck, lint, Vitest unit tests, production build, Prettier checks on touched files, and `git diff --check`. Drizzle migration generation was verified during Phase 5A.
-- No production database was accessed, no migration was applied, and no real email provider was contacted.
+- Phase 5B frontend wizard behavior is verified by pure validation/model/persistence tests and mocked `fetch`/storage integration tests; no browser E2E, accessibility tooling, or responsive visual QA has been run yet.
+- No production database was accessed, no migration was applied, and no real email provider was contacted. OTP request/verify and group save tests use mocked fetches only; no real codes or emails were generated or sent.
 - Production deployments must set `TRUSTED_PROXY_HOPS` to the actual trusted chain length only when the edge proxy sanitizes/appends `X-Forwarded-For`; otherwise IP-based OTP throttles remain unavailable by design.
 - The six reports under `research/` and `docs/architecture.md` remain preserved; this status file records implementation progress separately from the completed research.
 - Phase 5B group API behavior is currently verified with unit-level handler/store fakes only. Apply migrations manually to a configured test database and add/run live PostgreSQL integration tests before deployment; E2E is also pending.
-- Phase 5B.1 wizard navigation/state behavior is covered by reducer and URL-helper unit tests plus the production build; the nine step forms remain placeholders and no browser E2E run was performed.
+- Phase 5B.1 wizard navigation/state behavior and Phase 5B step forms are covered by unit/integration tests plus the production build; browser E2E and live PostgreSQL integration remain pending.
+- The confirmation step saves only metadata through the existing `POST /api/groups` endpoint. Participant/exclusion persistence, wizard draft submission/completion, invitation delivery, and post-verification setup require future backend endpoints; the browser draft remains local and is not database-persisted until then.
 
 ## Key Evidence Files
 

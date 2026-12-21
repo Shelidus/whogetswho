@@ -45,6 +45,8 @@ describe('wizard state', () => {
       currentStep: 0,
       participants: [],
       exclusions: [],
+      exclusionMode: 'none',
+      exclusionDirection: 'mutual',
       groupType: 'draw',
       groupName: '',
       occasion: '',
@@ -147,6 +149,39 @@ describe('wizard state', () => {
   it('round-trips a populated draft through serialization', () => {
     const state = wizardReducer(populatedState(), { type: 'go-to-step', step: 6 });
     expect(parseWizardState(serializeWizardState(state))).toEqual(state);
+  });
+
+  it('does not persist ephemeral OTP codes in serialized drafts', () => {
+    const state = wizardReducer(populatedState(), {
+      type: 'patch',
+      values: { otpCode: '123456' },
+    });
+    const serialized = serializeWizardState(state);
+    expect(serialized).not.toContain('123456');
+    expect(parseWizardState(serialized)?.otpCode).toBe('');
+
+    const tampered = parseWizardState(
+      JSON.stringify({ organiserEmail: 'organiser@example.com', otpCode: '654321' }),
+    );
+    expect(tampered).toEqual({ organiserEmail: 'organiser@example.com', otpCode: '' });
+  });
+
+  it('parses exclusion preference fields when valid and ignores invalid values', () => {
+    const parsed = parseWizardState(
+      JSON.stringify({
+        exclusionMode: 'manual',
+        exclusionDirection: 'one_way',
+      }),
+    );
+    expect(parsed).toEqual({ exclusionMode: 'manual', exclusionDirection: 'one_way' });
+
+    const invalid = parseWizardState(
+      JSON.stringify({
+        exclusionMode: 'automatic',
+        exclusionDirection: 'sideways',
+      }),
+    );
+    expect(invalid).toEqual({});
   });
 
   it('preserves draft values across multi-step navigation and reload', () => {

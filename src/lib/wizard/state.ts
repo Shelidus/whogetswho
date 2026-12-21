@@ -13,6 +13,7 @@ export const WIZARD_STEPS = [
 export type WizardStepId = (typeof WIZARD_STEPS)[number]['id'];
 export type WizardStepIndex = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
 export type ExclusionDirection = 'mutual' | 'one_way';
+export type ExclusionMode = 'none' | 'manual';
 
 export interface WizardParticipant {
   id: string;
@@ -36,6 +37,8 @@ export interface WizardState {
   currentStep: WizardStepIndex;
   participants: WizardParticipant[];
   exclusions: WizardExclusion[];
+  exclusionMode: ExclusionMode;
+  exclusionDirection: ExclusionDirection;
   groupType: 'draw' | 'wishlist_only';
   groupName: string;
   occasion: string;
@@ -62,6 +65,8 @@ export function createInitialWizardState(): WizardState {
     currentStep: 0,
     participants: [],
     exclusions: [],
+    exclusionMode: 'none',
+    exclusionDirection: 'mutual',
     groupType: 'draw',
     groupName: '',
     occasion: '',
@@ -104,7 +109,8 @@ export function wizardReducer(state: WizardState, action: WizardAction): WizardS
 }
 
 export function serializeWizardState(state: WizardState): string {
-  return JSON.stringify(state);
+  // One-time verification codes are ephemeral and must not be written to browser storage.
+  return JSON.stringify({ ...state, otpCode: '' });
 }
 
 export function parseWizardState(serialized: string): Partial<WizardState> | null {
@@ -122,6 +128,12 @@ export function parseWizardState(serialized: string): Partial<WizardState> | nul
     }
     if (Array.isArray(value.exclusions)) {
       result.exclusions = value.exclusions.filter(isWizardExclusion);
+    }
+    if (value.exclusionMode === 'none' || value.exclusionMode === 'manual') {
+      result.exclusionMode = value.exclusionMode;
+    }
+    if (value.exclusionDirection === 'mutual' || value.exclusionDirection === 'one_way') {
+      result.exclusionDirection = value.exclusionDirection;
     }
     if (value.groupType === 'draw' || value.groupType === 'wishlist_only') {
       result.groupType = value.groupType;
@@ -141,7 +153,8 @@ export function parseWizardState(serialized: string): Partial<WizardState> | nul
     if (typeof value.invitationMessage === 'string')
       result.invitationMessage = value.invitationMessage;
     if (typeof value.organiserEmail === 'string') result.organiserEmail = value.organiserEmail;
-    if (typeof value.otpCode === 'string') result.otpCode = value.otpCode;
+    // One-time codes are ephemeral: never restore a previously stored value.
+    if (typeof value.otpCode === 'string') result.otpCode = '';
     return result;
   } catch {
     return null;

@@ -2,19 +2,43 @@
 
 import { ArrowLeft, ArrowRight, Gift, Sparkles } from 'lucide-react';
 import Link from 'next/link';
-import { useCallback, useEffect, useMemo, useReducer } from 'react';
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import { createWizardGroupMetadata, requestWizardOtp, verifyWizardOtp } from '@/lib/wizard/api';
+import { normalizeWizardDraft, prepareDraftForStep } from '@/lib/wizard/model';
 import { readStepFromSearch, resolveInitialStep, withStepParam } from '@/lib/wizard/navigation';
 import {
+  getSessionStorageSafely,
+  loadWizardDraft,
+  saveWizardDraft,
+} from '@/lib/wizard/persistence';
+import {
   createInitialWizardState,
-  parseWizardState,
-  serializeWizardState,
+  isWizardStepIndex,
   WIZARD_STEPS,
-  WIZARD_STORAGE_KEY,
   wizardReducer,
   type WizardAction,
   type WizardState,
   type WizardStepIndex,
 } from '@/lib/wizard/state';
+import {
+  canReachWizardStep,
+  firstIncompleteWizardStep,
+  getSafeWizardStep,
+  getWizardStepCompletion,
+  normalizeEmail,
+  validateWizardStep,
+  type WizardFieldErrors,
+} from '@/lib/wizard/validation';
+import { StepBudget } from './step-budget';
+import { StepConfirm } from './step-confirm';
+import { StepEmail } from './step-email';
+import { StepEvent } from './step-event';
+import { StepEventDate } from './step-event-date';
+import { StepExclusions } from './step-exclusions';
+import { StepMessage } from './step-message';
+import { StepOrganiser } from './step-organiser';
+import { StepParticipants } from './step-participants';
+import { createInitialWizardOtpUiState, type WizardOtpUiState } from './step-types';
 
 interface WizardShellState {
   draft: WizardState;
@@ -31,10 +55,12 @@ function createInitialShellState(): WizardShellState {
 
 function shellReducer(state: WizardShellState, action: WizardShellAction): WizardShellState {
   if (action.type === 'finish-hydration') {
-    const restoredDraft = wizardReducer(state.draft, {
-      type: 'hydrate',
-      state: action.restored,
-    });
+    const restoredDraft = normalizeWizardDraft(
+      wizardReducer(state.draft, {
+        type: 'hydrate',
+        state: action.restored,
+      }),
+    );
     const steppedDraft = wizardReducer(restoredDraft, {
       type: 'go-to-step',
       step: action.step,
@@ -42,75 +68,442 @@ function shellReducer(state: WizardShellState, action: WizardShellAction): Wizar
     return { draft: steppedDraft, hydrated: true };
   }
 
+  if (action.type === 'patch') {
+    return {
+      ...state,
+      draft: normalizeWizardDraft(wizardReducer(state.draft, action)),
+    };
+  }
+
   return { ...state, draft: wizardReducer(state.draft, action) };
+}
+
+function resetOtpAfterEmailChange(previous: WizardOtpUiState): WizardOtpUiState {
+  if (!previous.savedGroup) return createInitialWizardOtpUiState();
+  return {
+    ...createInitialWizardOtpUiState(),
+    saveStatus: 'saved',
+    savedGroup: previous.savedGroup,
+  };
 }
 
 export function WizardShell() {
   const [state, dispatch] = useReducer(shellReducer, undefined, createInitialShellState);
   const { draft, hydrated } = state;
   const currentStep = draft.currentStep;
-  const step = WIZARD_STEPS[currentStep];
-  const percentComplete = useMemo(
-    () => Math.round(((currentStep + 1) / WIZARD_STEPS.length) * 100),
-    [currentStep],
-  );
+  const step = WIZARD_STEPS[currentStep]!;
+
+  const [showErrors, setShowErrors] = useState(false);
+  const [errorFocusNonce, setErrorFocusNonce] = useState(0);
+  const [otp, setOtp] = useState<WizardOtpUiState>(createInitialWizardOtpUiState);
+  const [draftPersistenceFailed, setDraftPersistenceFailed] = useState(false);
+
+  const draftRef = useRef(draft);
+  const lastFocusedStepRef = useRef<WizardStepIndex | null>(null);
+  const otpRequestInFlightRef = useRef(false);
+  const otpVerifyInFlightRef = useRef(false);
+  const groupSaveInFlightRef = useRef(false);
 
   useEffect(() => {
-    let restored: Partial<WizardState> | null = null;
-    try {
-      const saved = window.sessionStorage.getItem(WIZARD_STORAGE_KEY);
-      if (saved) restored = parseWizardState(saved);
-    } catch {
-      // Storage can be disabled by browser privacy settings; the in-memory draft still works.
-    }
+    draftRef.current = draft;
+  }, [draft]);
 
+  const validation = useMemo(() => validateWizardStep(draft, currentStep), [draft, currentStep]);
+  const displayedErrors: WizardFieldErrors = showErrors ? validation.errors : {};
+  const stepCompletion = useMemo(() => {
+    const completion = getWizardStepCompletion(draft);
+    completion[8] =
+      completion[8] === true && (otp.verifyStatus === 'verified' || otp.savedGroup !== null);
+    return completion;
+  }, [draft, otp.verifyStatus, otp.savedGroup]);
+  const completedCount = stepCompletion.filter(Boolean).length;
+  const percentComplete = Math.round(((currentStep + 1) / WIZARD_STEPS.length) * 100);
+  const progressLabel = `${currentStep + 1} of ${WIZARD_STEPS.length}`;
+
+  const triggerValidationFocus = useCallback(() => {
+    setShowErrors(true);
+    setErrorFocusNonce((value) => value + 1);
+  }, []);
+
+  // Hydrate the local draft, restore a safe step, and keep browser history safe.
+  useEffect(() => {
+    const storage = getSessionStorageSafely();
+    const restored = loadWizardDraft(storage);
+    const merged = normalizeWizardDraft(
+      wizardReducer(createInitialWizardState(), {
+        type: 'hydrate',
+        state: restored ?? {},
+      }),
+    );
     const search = window.location.search;
-    const initialStep = resolveInitialStep(search, restored);
-    dispatch({ type: 'finish-hydration', restored: restored ?? {}, step: initialStep });
+    const requestedStep = resolveInitialStep(search, restored);
+    const initialStep = getSafeWizardStep(merged, requestedStep);
 
-    if (initialStep > 0 && readStepFromSearch(search) !== initialStep) {
+    dispatch({
+      type: 'finish-hydration',
+      restored: restored ?? {},
+      step: initialStep,
+    });
+
+    if (initialStep > 0 ? requestedStep !== initialStep : new URLSearchParams(search).has('step')) {
       window.history.replaceState(null, '', withStepParam(window.location.href, initialStep));
     }
 
     function restoreStepFromHistory() {
-      const nextStep = readStepFromSearch(window.location.search) ?? 0;
-      dispatch({ type: 'go-to-step', step: nextStep });
+      const historySearch = window.location.search;
+      const explicitStep = readStepFromSearch(historySearch);
+      const hasStepParam = new URLSearchParams(historySearch).has('step');
+      const target = explicitStep ?? 0;
+      const currentDraft = draftRef.current;
+      const safeStep = explicitStep === null ? 0 : getSafeWizardStep(currentDraft, target);
+      dispatch({ type: 'go-to-step', step: safeStep });
+      setShowErrors(false);
+      if (
+        (explicitStep !== null && explicitStep !== safeStep) ||
+        (explicitStep === null && hasStepParam)
+      ) {
+        window.history.replaceState(null, '', withStepParam(window.location.href, safeStep));
+      }
     }
 
     window.addEventListener('popstate', restoreStepFromHistory);
     return () => window.removeEventListener('popstate', restoreStepFromHistory);
   }, []);
 
+  // Persist the draft to sessionStorage and report honestly if storage is unavailable.
   useEffect(() => {
     if (!hydrated) return;
-    try {
-      window.sessionStorage.setItem(WIZARD_STORAGE_KEY, serializeWizardState(draft));
-    } catch {
-      // Keep navigation usable when sessionStorage is unavailable.
-    }
+    const storage = getSessionStorageSafely();
+    const failed = !saveWizardDraft(storage, draft);
+    const timer = window.setTimeout(() => {
+      setDraftPersistenceFailed(failed);
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, [draft, hydrated]);
 
-  const navigate = useCallback(
-    (action: 'previous-step' | 'next-step') => {
-      const next = wizardReducer(draft, { type: action });
-      if (next.currentStep === draft.currentStep) return;
-      dispatch({ type: action });
-      window.history.pushState(null, '', withStepParam(window.location.href, next.currentStep));
-    },
-    [draft],
-  );
+  // Prepare the two blank participant rows on first arrival at the participants step.
+  useEffect(() => {
+    if (!hydrated || currentStep !== 1) return;
+    const prepared = prepareDraftForStep(draft, 1);
+    if (prepared.participants !== draft.participants) {
+      dispatch({ type: 'patch', values: { participants: prepared.participants } });
+    }
+  }, [draft, currentStep, hydrated]);
+
+  // Focus the new step heading after explicit navigation for keyboard/screen-reader users.
+  useEffect(() => {
+    if (!hydrated) return;
+    if (lastFocusedStepRef.current === null) {
+      lastFocusedStepRef.current = currentStep;
+      return;
+    }
+    if (lastFocusedStepRef.current === currentStep) return;
+    lastFocusedStepRef.current = currentStep;
+    document.getElementById('wizard-step-heading')?.focus();
+  }, [currentStep, hydrated]);
+
+  // Move focus to the first invalid field or error alert after a blocked action.
+  useEffect(() => {
+    if (errorFocusNonce === 0) return;
+    const target = document.querySelector<HTMLElement>(
+      '.step-content [data-error-focus="true"], .step-content [aria-invalid="true"]',
+    );
+    target?.focus();
+  }, [errorFocusNonce]);
+
+  const hasCooldown = otp.cooldownSeconds > 0;
+  useEffect(() => {
+    if (!hasCooldown) return;
+    const timer = window.setInterval(() => {
+      setOtp((previous) =>
+        previous.cooldownSeconds <= 1
+          ? { ...previous, cooldownSeconds: 0 }
+          : { ...previous, cooldownSeconds: previous.cooldownSeconds - 1 },
+      );
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [hasCooldown]);
+
+  const handlePatch = useCallback((values: Partial<Omit<WizardState, 'currentStep'>>) => {
+    let nextValues = values;
+    if (
+      values.organiserEmail !== undefined &&
+      normalizeEmail(values.organiserEmail) !== normalizeEmail(draftRef.current.organiserEmail)
+    ) {
+      setOtp(resetOtpAfterEmailChange);
+      nextValues = { ...values, otpCode: '' };
+    }
+    dispatch({ type: 'patch', values: nextValues });
+  }, []);
+
+  const navigateToStep = useCallback((target: WizardStepIndex, revealErrors = false) => {
+    if (!isWizardStepIndex(target)) return;
+    dispatch({ type: 'go-to-step', step: target });
+    setShowErrors(revealErrors);
+    if (revealErrors) setErrorFocusNonce((value) => value + 1);
+    window.history.pushState(null, '', withStepParam(window.location.href, target));
+  }, []);
 
   const goToStep = useCallback(
     (target: number) => {
-      const next = wizardReducer(draft, { type: 'go-to-step', step: target });
-      if (next.currentStep === draft.currentStep) return;
-      dispatch({ type: 'go-to-step', step: target });
-      window.history.pushState(null, '', withStepParam(window.location.href, next.currentStep));
+      if (!isWizardStepIndex(target) || target === draft.currentStep) return;
+      if (target > draft.currentStep && !canReachWizardStep(draft, target)) {
+        const blocker = firstIncompleteWizardStep(draft);
+        if (blocker !== draft.currentStep) {
+          navigateToStep(blocker, true);
+        } else {
+          triggerValidationFocus();
+        }
+        return;
+      }
+      navigateToStep(target);
     },
-    [draft],
+    [draft, navigateToStep, triggerValidationFocus],
   );
 
-  const progressLabel = `${currentStep + 1} of ${WIZARD_STEPS.length}`;
+  const goBack = useCallback(() => {
+    if (draft.currentStep === 0) return;
+    const target = (draft.currentStep - 1) as WizardStepIndex;
+    dispatch({ type: 'previous-step' });
+    setShowErrors(false);
+    window.history.pushState(null, '', withStepParam(window.location.href, target));
+  }, [draft.currentStep]);
+
+  const goContinue = useCallback(() => {
+    if (draft.currentStep >= WIZARD_STEPS.length - 1) return;
+    const result = validateWizardStep(draft, draft.currentStep);
+    if (!result.valid) {
+      triggerValidationFocus();
+      return;
+    }
+    const target = (draft.currentStep + 1) as WizardStepIndex;
+    dispatch({ type: 'next-step' });
+    setShowErrors(false);
+    window.history.pushState(null, '', withStepParam(window.location.href, target));
+  }, [draft, triggerValidationFocus]);
+
+  const handleRequestOtp = useCallback(async () => {
+    if (otpRequestInFlightRef.current) return;
+    const emailValidation = validateWizardStep(draft, 7);
+    if (!emailValidation.valid) {
+      setOtp((previous) => ({
+        ...previous,
+        requestStatus: 'error',
+        requestMessage: emailValidation.errors.organiserEmail ?? 'Enter a valid email address.',
+      }));
+      return;
+    }
+
+    const email = normalizeEmail(draft.organiserEmail);
+    otpRequestInFlightRef.current = true;
+    setOtp((previous) => ({
+      ...previous,
+      requestStatus: 'sending',
+      requestMessage: null,
+    }));
+
+    try {
+      const result = await requestWizardOtp(email);
+      if (normalizeEmail(draftRef.current.organiserEmail) !== email) return;
+      if (!result.ok) {
+        setOtp((previous) => ({
+          ...previous,
+          requestStatus: 'error',
+          requestMessage: result.message,
+          cooldownSeconds: result.retryAfterSeconds ?? 0,
+        }));
+        return;
+      }
+      const cooldownSeconds = Number.isFinite(result.cooldownSeconds)
+        ? Math.max(0, Math.ceil(result.cooldownSeconds))
+        : 0;
+      const expiresInSeconds = Number.isFinite(result.expiresInSeconds)
+        ? Math.max(0, Math.floor(result.expiresInSeconds))
+        : null;
+      setOtp((previous) => ({
+        ...previous,
+        requestStatus: 'sent',
+        codeRequested: true,
+        requestMessage: null,
+        cooldownSeconds,
+        expiresInSeconds,
+        verifyStatus: 'idle',
+        verifyMessage: null,
+        saveStatus: 'idle',
+        saveMessage: null,
+      }));
+      dispatch({ type: 'patch', values: { otpCode: '' } });
+    } finally {
+      otpRequestInFlightRef.current = false;
+    }
+  }, [draft]);
+
+  const handleVerifyOtp = useCallback(async () => {
+    if (otpVerifyInFlightRef.current) return;
+    const emailValidation = validateWizardStep(draft, 7);
+    if (!emailValidation.valid) {
+      setOtp((previous) => ({
+        ...previous,
+        verifyStatus: 'error',
+        verifyMessage:
+          emailValidation.errors.organiserEmail ?? 'Enter a valid email address before verifying.',
+      }));
+      return;
+    }
+    const codeValidation = validateWizardStep(draft, 8);
+    if (!codeValidation.valid) {
+      triggerValidationFocus();
+      return;
+    }
+
+    const email = normalizeEmail(draft.organiserEmail);
+    const code = draft.otpCode.trim();
+    otpVerifyInFlightRef.current = true;
+    setOtp((previous) => ({
+      ...previous,
+      verifyStatus: 'verifying',
+      verifyMessage: null,
+      saveStatus: 'idle',
+      saveMessage: null,
+    }));
+
+    try {
+      const result = await verifyWizardOtp(email, code);
+      if (normalizeEmail(draftRef.current.organiserEmail) !== email) return;
+      if (!result.ok) {
+        setOtp((previous) => ({
+          ...previous,
+          verifyStatus: 'error',
+          verifyMessage: result.message,
+        }));
+        return;
+      }
+      setOtp((previous) => ({
+        ...previous,
+        verifyStatus: 'verified',
+        verifyMessage: null,
+      }));
+    } finally {
+      otpVerifyInFlightRef.current = false;
+    }
+  }, [draft, triggerValidationFocus]);
+
+  const handleCreateGroup = useCallback(async () => {
+    if (groupSaveInFlightRef.current) return;
+    if (otp.verifyStatus !== 'verified') {
+      setOtp((previous) => ({
+        ...previous,
+        saveStatus: 'error',
+        saveMessage: 'Verify your email before saving the celebration details.',
+      }));
+      return;
+    }
+
+    for (let stepIndex = 0; stepIndex <= 7; stepIndex += 1) {
+      const stepResult = validateWizardStep(draft, stepIndex as WizardStepIndex);
+      if (!stepResult.valid) {
+        setOtp((previous) => ({
+          ...previous,
+          saveStatus: 'error',
+          saveMessage: 'Some celebration details are incomplete. Review the earlier steps first.',
+        }));
+        return;
+      }
+    }
+
+    groupSaveInFlightRef.current = true;
+    setOtp((previous) => ({
+      ...previous,
+      saveStatus: 'saving',
+      saveMessage: null,
+    }));
+
+    try {
+      const result = await createWizardGroupMetadata(draft);
+      if (!result.ok) {
+        if (result.status === 401) {
+          setOtp((previous) => ({
+            ...previous,
+            requestStatus: 'error',
+            requestMessage:
+              'Your email verification session has expired. Request a new code and verify again.',
+            verifyStatus: 'idle',
+            verifyMessage: null,
+            saveStatus: 'idle',
+            saveMessage: null,
+          }));
+          dispatch({ type: 'patch', values: { otpCode: '' } });
+          return;
+        }
+        setOtp((previous) => ({
+          ...previous,
+          saveStatus: 'error',
+          saveMessage: result.message,
+        }));
+        return;
+      }
+      setOtp((previous) => ({
+        ...previous,
+        saveStatus: 'saved',
+        saveMessage: null,
+        savedGroup: { id: result.group.id, title: result.group.title },
+      }));
+    } finally {
+      groupSaveInFlightRef.current = false;
+    }
+  }, [draft, otp.verifyStatus]);
+
+  function renderStep() {
+    const commonProps = {
+      draft,
+      errors: displayedErrors,
+      showErrors,
+      onPatch: handlePatch,
+    };
+
+    switch (currentStep) {
+      case 0:
+        return <StepOrganiser {...commonProps} />;
+      case 1:
+        return <StepParticipants {...commonProps} />;
+      case 2:
+        return <StepExclusions {...commonProps} />;
+      case 3:
+        return <StepEvent {...commonProps} />;
+      case 4:
+        return <StepEventDate {...commonProps} />;
+      case 5:
+        return <StepBudget {...commonProps} />;
+      case 6:
+        return <StepMessage {...commonProps} />;
+      case 7:
+        return <StepEmail {...commonProps} />;
+      case 8:
+        return (
+          <StepConfirm
+            {...commonProps}
+            onEditStep={(target) => goToStep(target)}
+            otp={otp}
+            onRequestOtp={() => {
+              void handleRequestOtp();
+            }}
+            onVerifyOtp={() => {
+              void handleVerifyOtp();
+            }}
+            onCreateGroup={() => {
+              void handleCreateGroup();
+            }}
+            onGoToEmail={() => goToStep(7)}
+          />
+        );
+    }
+  }
+
+  const saveIndicatorLabel = !hydrated
+    ? 'Restoring your draft'
+    : draftPersistenceFailed
+      ? 'Auto-save unavailable — keep this tab open'
+      : 'Draft saved in this browser';
 
   return (
     <main className="wizard-page min-h-screen px-4 py-5 sm:px-8 sm:py-8">
@@ -126,7 +519,7 @@ export function WizardShell() {
           </Link>
           <div className="save-indicator" role="status">
             <span className="save-dot" aria-hidden="true" />
-            {hydrated ? 'Draft saved on this device' : 'Restoring your draft'}
+            {saveIndicatorLabel}
           </div>
         </header>
 
@@ -178,21 +571,27 @@ export function WizardShell() {
                 aria-valuemin={1}
                 aria-valuemax={WIZARD_STEPS.length}
                 aria-valuenow={currentStep + 1}
-                aria-valuetext={`${progressLabel}: ${step.title}`}
+                aria-valuetext={`${progressLabel}: ${step.title}. ${completedCount} of ${WIZARD_STEPS.length} steps complete.`}
               >
                 <div className="progress-fill" style={{ width: `${percentComplete}%` }} />
               </div>
               <nav className="step-nav" aria-label="Wizard steps">
                 {WIZARD_STEPS.map((item, index) => {
                   const isCurrent = currentStep === index;
-                  const isComplete = currentStep > index;
+                  const isComplete = !isCurrent && stepCompletion[index] === true;
+                  const isReachable = index <= currentStep || canReachWizardStep(draft, index);
+                  const isLocked = !isCurrent && !isReachable;
                   return (
                     <button
                       key={item.id}
                       type="button"
-                      className={`step-nav-item${isCurrent ? ' current' : ''}${isComplete ? ' complete' : ''}`}
+                      className={`step-nav-item${isCurrent ? ' current' : ''}${isComplete ? ' complete' : ''}${isLocked ? ' locked' : ''}`}
                       aria-current={isCurrent ? 'step' : undefined}
-                      aria-label={`Step ${index + 1}: ${item.title}`}
+                      aria-disabled={isLocked || undefined}
+                      aria-label={`Step ${index + 1}: ${item.title}${
+                        isLocked ? ' (complete earlier steps first)' : ''
+                      }`}
+                      title={isLocked ? 'Complete the earlier steps first' : undefined}
                       onClick={() => goToStep(index)}
                     >
                       <span className="step-nav-dot" aria-hidden="true">
@@ -205,30 +604,16 @@ export function WizardShell() {
               </nav>
             </div>
 
-            <div className="step-content" aria-live="polite">
+            <div className="step-content">
               <div className="step-number">STEP {String(currentStep + 1).padStart(2, '0')}</div>
-              <h2>{step.title}</h2>
-              <p className="step-intro">
-                The setup flow is ready. The form for {step.title.toLowerCase()} will be added in a
-                later increment.
-              </p>
-              <div className="placeholder-card">
-                <div className="placeholder-icon" aria-hidden="true">
-                  <Sparkles size={22} />
-                </div>
-                <div>
-                  <strong>{step.title}</strong>
-                  <p>Step form not implemented yet</p>
-                </div>
-                <span className="placeholder-badge">FOUNDATION</span>
-              </div>
+              {renderStep()}
             </div>
 
             <footer className="wizard-actions">
               <button
                 className="back-button"
                 type="button"
-                onClick={() => navigate('previous-step')}
+                onClick={goBack}
                 disabled={currentStep === 0}
               >
                 <ArrowLeft size={17} aria-hidden="true" /> Back
@@ -236,7 +621,7 @@ export function WizardShell() {
               <button
                 className="continue-button"
                 type="button"
-                onClick={() => navigate('next-step')}
+                onClick={goContinue}
                 disabled={currentStep === WIZARD_STEPS.length - 1}
               >
                 Continue <ArrowRight size={17} aria-hidden="true" />
