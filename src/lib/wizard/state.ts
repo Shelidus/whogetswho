@@ -74,8 +74,13 @@ export function createInitialWizardState(): WizardState {
   };
 }
 
-export function isWizardStepIndex(value: number): value is WizardStepIndex {
-  return Number.isInteger(value) && value >= 0 && value < WIZARD_STEPS.length;
+export function isWizardStepIndex(value: unknown): value is WizardStepIndex {
+  return (
+    typeof value === 'number' &&
+    Number.isInteger(value) &&
+    value >= 0 &&
+    value < WIZARD_STEPS.length
+  );
 }
 
 export function wizardReducer(state: WizardState, action: WizardAction): WizardState {
@@ -109,6 +114,9 @@ export function parseWizardState(serialized: string): Partial<WizardState> | nul
     const value = parsed as Record<string, unknown>;
     const result: Partial<WizardState> = {};
 
+    if (isWizardStepIndex(value.currentStep)) {
+      result.currentStep = value.currentStep;
+    }
     if (Array.isArray(value.participants)) {
       result.participants = value.participants.filter(isWizardParticipant);
     }
@@ -123,11 +131,15 @@ export function parseWizardState(serialized: string): Partial<WizardState> | nul
     if (value.eventDate === null || typeof value.eventDate === 'string') {
       result.eventDate = value.eventDate;
     }
-    if (value.budgetMinor === null || (typeof value.budgetMinor === 'number' && Number.isInteger(value.budgetMinor))) {
+    if (
+      value.budgetMinor === null ||
+      (typeof value.budgetMinor === 'number' && Number.isInteger(value.budgetMinor))
+    ) {
       result.budgetMinor = value.budgetMinor;
     }
     if (value.currency === 'INR') result.currency = 'INR';
-    if (typeof value.invitationMessage === 'string') result.invitationMessage = value.invitationMessage;
+    if (typeof value.invitationMessage === 'string')
+      result.invitationMessage = value.invitationMessage;
     if (typeof value.organiserEmail === 'string') result.organiserEmail = value.organiserEmail;
     if (typeof value.otpCode === 'string') result.otpCode = value.otpCode;
     return result;

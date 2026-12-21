@@ -92,18 +92,27 @@ All six research reports generated in `research/` (redacted, VERIFIED/INFERRED/U
   - Added focused API-handler tests for create/auth/CSRF/validation/budget, pagination and owner isolation, edit lifecycle, archive/history preservation, assignment secrecy, and generic store failure responses.
   - Verified: `npm run typecheck` ✅, `npm run lint` ✅, `npm run test` ✅ (74/74 across 8 files), `npm run build` ✅, `git diff --check` ✅.
   - API contracts: `docs/api-groups.md`. Metadata-only creation is intentional: participant/exclusion management and frontend wizard work remain out of scope.
-- [ ] Phase 5B (frontend): 9-step creation wizard.
+- [x] **Phase 5B.1 — Wizard Foundation**:
+  - `/create` renders the client `WizardShell` (`src/app/create/page.tsx`) with route-level responsive styles in `src/app/create/wizard.css`.
+  - Central typed draft state in `src/lib/wizard/state.ts` (9-step catalogue, reducer, patch/reset/hydrate, guarded serialization and parsing) plus pure URL/step helpers in `src/lib/wizard/navigation.ts`.
+  - Wizard shell provides a progress indicator, nine-step navigation, Back/Continue controls disabled at the first/last step, `?step=` history navigation with `popstate` handling, `sessionStorage` draft restoration, and `next/link` home navigation.
+  - Hydration runs through the shell reducer rather than synchronous state updates in an effect; draft values are preserved across step navigation and reloads, and invalid stored fields are filtered.
+  - Added `tests/unit/wizard.test.ts` (16 tests): step transitions/clamping, value preservation, patch/hydrate/reset, serialization round-trip, malformed-draft filtering, and URL step parsing/resolution/updating.
+  - Verified: `npm run typecheck` ✅, `npm run lint` ✅ (0 errors, 0 warnings), `npm run test` ✅ (90/90 across 9 files), `npm run build` ✅, Prettier check on touched files ✅, `git diff --check` ✅.
+  - Scope limited to the foundation: the nine step forms remain placeholders; no API, database schema, auth, matching-engine, or Phase 5C changes were made. Browser E2E visual/interaction verification was not run.
+- [ ] Phase 5B (frontend): 9-step creation wizard step forms (foundation complete in 5B.1).
 - [ ] Phase 5C: Organiser dashboard, participants, exclusions, draw/redraw, invite links.
 - [ ] Phase 5D: Private assignment reveal, wish lists, anonymous gift reservations.
 - [ ] Phase 5E: Security/accessibility QA & Vercel/Neon deployment.
 
 ### Current Verification Boundaries
 
-- Phase 5B verification was local typecheck, lint, Vitest unit tests, production build, and `git diff --check`. Drizzle migration generation was verified during Phase 5A.
+- Phase 5B and 5B.1 verification was local typecheck, lint, Vitest unit tests, production build, Prettier checks on touched files, and `git diff --check`. Drizzle migration generation was verified during Phase 5A.
 - No production database was accessed, no migration was applied, and no real email provider was contacted.
 - Production deployments must set `TRUSTED_PROXY_HOPS` to the actual trusted chain length only when the edge proxy sanitizes/appends `X-Forwarded-For`; otherwise IP-based OTP throttles remain unavailable by design.
 - The six reports under `research/` and `docs/architecture.md` remain preserved; this status file records implementation progress separately from the completed research.
 - Phase 5B group API behavior is currently verified with unit-level handler/store fakes only. Apply migrations manually to a configured test database and add/run live PostgreSQL integration tests before deployment; E2E is also pending.
+- Phase 5B.1 wizard navigation/state behavior is covered by reducer and URL-helper unit tests plus the production build; the nine step forms remain placeholders and no browser E2E run was performed.
 
 ## Key Evidence Files
 

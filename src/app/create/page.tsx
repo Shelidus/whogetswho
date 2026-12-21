@@ -1,4 +1,5 @@
 import { WizardShell } from '@/components/wizard/wizard-shell';
+import './wizard.css';
 
 export const metadata = {
   title: 'Create a celebration | MerryMeet',
