@@ -1,8 +1,47 @@
 import { z } from 'zod';
 
+/**
+ * Public application origin used to build invitation links and enforce
+ * same-origin mutation checks. Only canonical HTTP(S) origins are accepted:
+ * unsupported schemes, credentials, non-root paths, queries, and fragments
+ * are rejected. A trailing slash is normalized away via `URL.origin`.
+ */
+export const appOriginSchema = z
+  .string()
+  .trim()
+  .url('NEXT_PUBLIC_APP_URL must be a valid URL.')
+  .superRefine((value, ctx) => {
+    let parsed: URL;
+    try {
+      parsed = new URL(value);
+    } catch {
+      ctx.addIssue({ code: 'custom', message: 'NEXT_PUBLIC_APP_URL must be a valid URL.' });
+      return;
+    }
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'NEXT_PUBLIC_APP_URL must use the http or https protocol.',
+      });
+    }
+    if (parsed.username || parsed.password) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'NEXT_PUBLIC_APP_URL must not contain credentials.',
+      });
+    }
+    if (parsed.pathname !== '/' || parsed.search || parsed.hash) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'NEXT_PUBLIC_APP_URL must be an origin without path, query, or fragment.',
+      });
+    }
+  })
+  .transform((value) => new URL(value).origin);
+
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
-  NEXT_PUBLIC_APP_URL: z.string().url().default('http://localhost:3000'),
+  NEXT_PUBLIC_APP_URL: appOriginSchema.default('http://localhost:3000'),
   TRUSTED_PROXY_HOPS: z.coerce.number().int().min(0).max(10).default(0),
   DATABASE_URL: z.string().min(1, 'DATABASE_URL is required'),
   SESSION_SECRET: z.string().min(32, 'SESSION_SECRET must be at least 32 characters'),

@@ -184,7 +184,7 @@ export const currencyCodeSchema = z
 export const excludeModeSchema = z.enum(EXCLUDE_MODES);
 
 export function getParticipantNameKey(name: string): string {
-  return name.trim().toLocaleLowerCase();
+  return name.trim().normalize('NFC').toLowerCase();
 }
 
 /**
@@ -238,11 +238,13 @@ export const participantInputSchema = z.object({
   isOrganiser: z.boolean().default(false),
 });
 
-export const participantCreateSchema = z.object({
-  name: displayNameSchema,
-  email: emailSchema.nullable().optional(),
-  participatesInDraw: z.boolean().default(true),
-});
+export const participantCreateSchema = z
+  .object({
+    name: displayNameSchema,
+    email: emailSchema.nullable().optional(),
+    participatesInDraw: z.boolean().default(true),
+  })
+  .strict();
 
 export const participantUpdateSchema = z
   .object({
@@ -250,6 +252,7 @@ export const participantUpdateSchema = z
     email: emailSchema.nullable().optional(),
     participatesInDraw: z.boolean().optional(),
   })
+  .strict()
   .refine((data) => Object.keys(data).length > 0, {
     message: 'Provide at least one field to update.',
   });

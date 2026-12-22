@@ -1,8 +1,10 @@
-# Group Management API
+# Group & Participant Management API
 
-**Status (Phase 5C M1):** The five metadata-only routes in this document are implemented. Participant, exclusion, draw, invite/join, reveal, and wishlist routes described in `docs/architecture.md` are **proposed** for later Phase 5C/5D milestones and are not implemented. M1 added no API routes, database schema changes, migrations, auth changes, or matching-engine changes.
+**Status (Phase 5C M2):** The metadata-only group routes and the organiser participant-management and invitation-token rotation routes in this document are implemented. Exclusion, draw/redraw, invite/join, reveal, and wishlist routes described in `docs/architecture.md` are **proposed** for later Phase 5C/5D milestones and are not implemented. M1/M2 made no database schema changes, migrations, auth/OTP implementation changes, or matching-engine changes.
 
-All implemented endpoints require the existing `ss_session` cookie. Mutating requests also pass the shared Origin/Referer and Fetch Metadata policy. Errors use `{ error: { code, message, fieldErrors? } }`; internal database details are not returned.
+**Verification boundary:** M2 unit tests use handler/store fakes plus a fake transaction wrapper whose first read throws. They cover handler contracts, validation, projections, token hashing, and transaction-wrapper failure propagation only. Live PostgreSQL query execution, rollback after a partial write, group-row `FOR UPDATE` locking under concurrency, and schema constraints remain unverified in this workspace; migrations have not been applied.
+
+All implemented endpoints require the existing `ss_session` cookie. Mutating requests also pass the shared Origin/Referer and Fetch Metadata policy. Errors use `{ error: { code, message, fieldErrors? } }`; internal database details, emails, and token material are not returned.
 
 ## Canonical shared contracts
 
@@ -11,7 +13,10 @@ These rules live in `src/lib/validation/schemas.ts` and are shared with the crea
 | Field | Canonical rule |
 |---|---|
 | `title` | Required, trimmed, 1–64 characters |
-| Participant/organiser name | Required, trimmed, 1–32 characters; duplicate participant names are rejected case-insensitively after trimming |
+| Participant/organiser name | Required, trimmed, 1–32 characters; duplicate participant names are rejected case-insensitively after trimming within a group |
+| Participant email | Optional on create; valid email up to 320 characters, trimmed and lowercased. PATCH accepts `null` to clear it. Emails are stored but never returned by organiser endpoints (use `hasEmail`) |
+| `participatesInDraw` | Boolean; defaults to `true` on create and may be changed to `false` for any participant, including the organiser |
+| Participant count | A group can hold at most 500 participants including the organiser; participant creation is rejected beyond that cap. Minimum sizes for drawing are enforced by later draw/validation workflows, not by roster creation |
 | `occasion` | Required, trimmed, exactly one of the 11 researched presets: `Secret Santa`, `Christmas`, `New Year's Eve`, `Diwali`, `World Children's Day`, `Valentine's Day`, `Raksha Bandhan`, `Eid`, `Mother's Day`, `Father's Day`, `Other` |
 | `eventDate` | Real calendar date in `YYYY-MM-DD` format when supplied. The metadata API keeps `null`/omitted for backward compatibility; the canonical wizard completion contract requires a real non-null date |
 | `budgetMinor` | Optional integer `0–5,000,000` paise (₹50,000) or `null`; this is the group budget cap. Wishlist item prices use a separate ₹5,00,000 cap |
@@ -44,7 +49,7 @@ These rules live in `src/lib/validation/schemas.ts` and are shared with the crea
 
 `organiserUserId`, group `status`, participants, exclusions, assignments, and database IDs are not accepted from the request. Organiser identity comes only from the verified session. Creation transactionally inserts one `open` group and returns `201` with `{ group, participantCount: 0 }`.
 
-The current schema stores one optional `budgetMinor`, not minimum and maximum budget values. `occasion` is stored as the preset-name string; there is no separate event-type table or slug column. Participant and exclusion creation is intentionally not part of this phase, so creation is metadata-only.
+The current schema stores one optional `budgetMinor`, not minimum and maximum budget values. `occasion` is stored as the preset-name string; there is no separate event-type table or slug column. Group creation remains metadata-only; participants are managed through the participant endpoints below.
 
 ## List groups
 
@@ -76,17 +81,99 @@ Archives an owned group without deleting group, participant, assignment, or othe
 
 There is deliberately no `DELETE /api/groups/{groupId}` route. Existing architecture rules prioritize historical integrity and explicitly provide archival; they do not authorize permanent deletion.
 
+## Participant management
+
+All participant endpoints are organiser-only and group-scoped. Unknown groups and groups owned by another organiser both return `404 GROUP_NOT_FOUND`. For editable (`draft`/`open`) groups, a participant ID from another group is treated as missing with `404 PARTICIPANT_NOT_FOUND`; for drawn/archived groups, the lifecycle `409 GROUP_NOT_EDITABLE` check can take precedence before participant lookup. Mutating requests enforce same-origin/CSRF protection.
+
+### Lifecycle rules
+
+- Roster create/update/delete are allowed only while the group status is `draft` or `open`. Drawn and archived groups are read-only for roster changes and return `409 GROUP_NOT_EDITABLE`; redraw confirmation belongs to the later draw/redraw milestone.
+- Listing participants is read-only and allowed for any owned group status, including drawn and archived.
+- Invitation-token rotation is allowed for any non-archived group (`draft`, `open`, or `drawn`), so a leaked invite link can be invalidated without changing assignments. Archived groups return `409 GROUP_NOT_EDITABLE`.
+- Participants created through the API are always non-organiser records; `isOrganiser` is not accepted in create or update input. The organiser participant, when present, may be listed, updated (including opting out with `participatesInDraw: false`), and have its token rotated, but cannot be deleted.
+
+### Safe participant projection
+
+Every endpoint that returns a participant uses this projection:
+
+```json
+{
+  "id": "uuid",
+  "name": "Alice",
+  "hasEmail": true,
+  "participatesInDraw": true,
+  "isOrganiser": false,
+  "inviteStatus": "pending",
+  "createdAt": "2026-12-22T12:00:00.000Z"
+}
+```
+
+`email`, `inviteTokenHash`, `userId`, `revealedAt`, and assignment data are never returned by organiser endpoints. `hasEmail` is the only email metadata exposed. List ordering is deterministic by `createdAt` ascending, then `id`.
+
+### Invitation-token semantics
+
+- Raw invitation tokens are 256-bit cryptographically random base64url values. Only `HMAC-SHA256(INVITE_TOKEN_SECRET, "token:invite:" + token)` is persisted in `participants.invite_token_hash`; raw tokens are never stored or logged.
+- Creation and rotation generate a new token using `src/lib/auth/tokens.ts` and return the raw token only inside the constructed `inviteUrl` (`<appOrigin>/i/<token>`), so the organiser can share it. `NEXT_PUBLIC_APP_URL` is validated as an `http`/`https` origin with no credentials, path, query, or fragment, and the URL is built with the standard `URL` API. Token hashes are never returned.
+- Rotation replaces the stored hash through a single transaction-backed update, intended to immediately invalidate the previous invitation URL while leaving other participants unaffected. PostgreSQL transaction/rollback behavior is implemented in the Drizzle store but not yet verified against a live database.
+- No email is sent and no `send-invite` route exists in M2; delivery remains a later proposed operation.
+
+### List participants
+
+`GET /api/groups/{groupId}/participants` — **Existing**
+
+Returns `200 { participants: [...], participantCount }` using the safe projection. Includes participants in every status for an owned group. Invalid group IDs return `400 INVALID_GROUP_ID`.
+
+### Add participant
+
+`POST /api/groups/{groupId}/participants` — **Existing**
+
+Accepts a strict JSON object; unknown fields (including `isOrganiser`, token fields, or assignment fields) are rejected.
+
+| Field | Type | Rules |
+|---|---|---|
+| `name` | string | Required, trimmed, 1–32 chars; unique within the group case-insensitively after trimming |
+| `email` | string or `null` | Optional; valid email up to 320 chars, normalized lowercase |
+| `participatesInDraw` | boolean | Optional; defaults to `true` |
+
+A token is generated and its hash is written with the participant insert inside the Drizzle store's transaction. The cap of 500 participants includes the organiser. Duplicate names and cap violations return `400 VALIDATION_ERROR` with field errors. A missing/foreign group returns `404 GROUP_NOT_FOUND`; a drawn/archived group returns `409 GROUP_NOT_EDITABLE`.
+
+Success: `201 { participant, inviteUrl }`. If the insert throws, the store's transaction wrapper is designed to roll back so no participant or partial token state persists; actual PostgreSQL rollback after a partial write remains unverified here. Generic `500 INTERNAL_ERROR` responses never include database or token details.
+
+### Update participant
+
+`PATCH /api/groups/{groupId}/participants/{participantId}` — **Existing**
+
+Accepts a non-empty strict subset of `{ name?, email?, participatesInDraw? }`, with the same canonical name/email rules as create. `email: null` clears the stored email. Unknown fields (including `isOrganiser`) are rejected. A name change is checked against siblings case-insensitively after trimming.
+
+Success: `200 { participant }` using the safe projection. The invitation token is not changed by a profile update. Missing/foreign participants return `404 PARTICIPANT_NOT_FOUND`; duplicate names return `400 VALIDATION_ERROR`; drawn/archived groups return `409 GROUP_NOT_EDITABLE`.
+
+### Remove participant
+
+`DELETE /api/groups/{groupId}/participants/{participantId}` — **Existing**
+
+Returns `204` with an empty body and `Cache-Control: private, no-store`. Only allowed for `draft` or `open` groups. The organiser participant returns `409 PARTICIPANT_ORGANISER_PROTECTED`. As a defensive integrity guard, a participant referenced by any assignment returns `409 PARTICIPANT_HAS_ASSIGNMENTS` and is not removed. Existing database foreign keys cascade cleanup of exclusion rows that reference the removed participant. Missing/foreign participants return `404 PARTICIPANT_NOT_FOUND`; drawn/archived groups return `409 GROUP_NOT_EDITABLE`.
+
+### Rotate invitation token
+
+`POST /api/groups/{groupId}/participants/{participantId}/rotate-token` — **Existing**
+
+Auth and CSRF protected; request body is unused (clients may send `{}`). Generates a new token, replaces the stored hash through a transaction-backed update, and returns `200 { inviteUrl }` — no other fields. Once replaced, the previous invitation URL no longer verifies. Works for draft, open, and drawn groups, including the organiser participant; archived groups return `409 GROUP_NOT_EDITABLE`; missing/foreign participants return `404 PARTICIPANT_NOT_FOUND`.
+
+### Verification boundary
+
+M2 unit tests exercise the HTTP handlers and service with a fake participant store, plus a fake transaction wrapper whose first read throws. They verify handler/validation contracts, token hashing, and transaction-wrapper entry/failure propagation only. Live PostgreSQL queries, rollback after a mid-transaction write or constraint failure, group-row `FOR UPDATE` locking under concurrent mutations, and schema constraints remain unverified until migrations are applied and integration tests are run.
+
 ## Error statuses
 
 | Status | Meaning |
 |---|---|
-| `400` | Invalid JSON, UUID, pagination, immutable field, invalid type/settings combination, duplicate participant name, or Zod input |
+| `400` | Invalid JSON/UUID, malformed pagination, immutable field, invalid type/settings combination, duplicate participant name, participant cap reached, or Zod validation failure |
 | `401` | Missing/invalid session |
 | `403` | Cross-origin mutation rejected |
-| `404` | Group missing or not owned by the authenticated organiser |
-| `409` | Group lifecycle state disallows update |
-| `500` | Generic internal failure; database details are not exposed |
+| `404` | Group/participant missing, or group/participant not owned by the authenticated organiser (generic codes: `GROUP_NOT_FOUND`, `PARTICIPANT_NOT_FOUND`) |
+| `409` | Group lifecycle state disallows the operation, or a protected/assigned participant cannot be removed (`GROUP_NOT_EDITABLE`, `PARTICIPANT_ORGANISER_PROTECTED`, `PARTICIPANT_HAS_ASSIGNMENTS`) |
+| `500` | Generic internal failure; database details, emails, and token material are not exposed |
 
 ## Not included in this API phase
 
-Participant CRUD, exclusion rule CRUD/feasibility checks, join links, invitations, draw/redraw, reveals, and wish lists remain **proposed** contracts in `docs/architecture.md` and are not implemented. The generated schema migration was not applied; runtime database integration and end-to-end testing remain pending until configured infrastructure is available.
+Participant invitation email delivery (`send-invite`), exclusion rule CRUD/feasibility checks, join links, draw/redraw, reveals, wish lists, and dashboard/group UI remain **proposed** contracts in `docs/architecture.md` and are not implemented. The generated schema migrations were not applied; live PostgreSQL integration and browser E2E testing remain pending until configured infrastructure is available.

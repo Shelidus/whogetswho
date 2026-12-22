@@ -6,6 +6,7 @@ import {
   eventDateSchema,
   expandExclusionRules,
   findDuplicateParticipantNames,
+  getParticipantNameKey,
   groupCreateSchema,
   groupNameSchema,
   groupUpdateSchema,
@@ -287,6 +288,17 @@ describe('shared validation contract reconciliation', () => {
       expect(zodFieldErrors(duplicate.error)['participants.1.name']).toBeDefined();
     }
     expect(findDuplicateParticipantNames(['Alex', '  alex ', 'Sam'])).toEqual(['Alex']);
+  });
+
+  it('normalizes participant-name keys deterministically across locales and Unicode forms', () => {
+    expect(getParticipantNameKey('  IVY  ')).toBe('ivy');
+    expect(getParticipantNameKey('Jose\u0301')).toBe('josé');
+    expect(getParticipantNameKey('Jose\u0301')).toBe(getParticipantNameKey(' JOSÉ '));
+    expect(findDuplicateParticipantNames(['José', '  jose\u0301 '])).toEqual(['José']);
+
+    const duplicate = participantCreateSchema.safeParse({ name: '  ivy ' });
+    expect(duplicate.success).toBe(true);
+    expect(findDuplicateParticipantNames(['İrem', 'i\u0307rem'])).toEqual(['İrem']);
   });
 
   it('rejects unsupported previous_draw and wishlist_only draw/exclusion workflows', () => {
