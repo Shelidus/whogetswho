@@ -137,10 +137,7 @@ function makeRequest(
   });
 }
 
-function makeHandlers(
-  store: GroupStore,
-  user: SessionUser | null = makeUser(),
-) {
+function makeHandlers(store: GroupStore, user: SessionUser | null = makeUser()) {
   return createGroupApiHandlers({
     store,
     appOrigin: 'https://planner.example.test',
@@ -242,7 +239,10 @@ describe('group management APIs', () => {
     [{ title: 'Budget', occasion: 'Other', budgetMinor: -1 }, 'budgetMinor'],
     [{ title: 'Budget', occasion: 'Other', budgetMinor: 1.5 }, 'budgetMinor'],
     [{ title: 'Budget', occasion: 'Other', budgetMinor: 5_000_001 }, 'budgetMinor'],
-    [{ title: 'Wish List', occasion: 'Other', type: 'wishlist_only', excludeMode: 'manual' }, 'excludeMode'],
+    [
+      { title: 'Wish List', occasion: 'Other', type: 'wishlist_only', excludeMode: 'manual' },
+      'excludeMode',
+    ],
     [{ title: 'Bad date', occasion: 'Other', eventDate: '2026-02-31' }, 'eventDate'],
   ])('rejects invalid create data %j', async (payload, field) => {
     const response = await makeHandlers(createMemoryGroupStore().store).create(
@@ -358,6 +358,34 @@ describe('group management APIs', () => {
       expect(response.status).toBe(409);
       expect((await response.json()).error.code).toBe('GROUP_NOT_EDITABLE');
     }
+  });
+
+  it('accepts switching excludeMode to none while preserving metadata through PATCH', async () => {
+    const memory = createMemoryGroupStore([
+      makeGroup(GROUP_A, OWNER_ID, {
+        excludeMode: 'manual',
+        title: 'Keep this title',
+        budgetMinor: 250000,
+      }),
+    ]);
+    const response = await makeHandlers(memory.store).update(
+      makeRequest(`https://planner.example.test/api/groups/${GROUP_A}`, {
+        method: 'PATCH',
+        origin: 'https://planner.example.test',
+        body: { excludeMode: 'none' },
+      }),
+      GROUP_A,
+    );
+    const body = await response.json();
+    expect(response.status).toBe(200);
+    expect(response.headers.get('cache-control')).toBe('private, no-store');
+    expect(body.group).toMatchObject({
+      id: GROUP_A,
+      excludeMode: 'none',
+      title: 'Keep this title',
+      budgetMinor: 250000,
+    });
+    expect(body.group.organiserUserId).toBeUndefined();
   });
 
   it('archives idempotently and preserves group/participant/history rows', async () => {

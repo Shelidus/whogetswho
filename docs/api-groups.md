@@ -1,10 +1,10 @@
 # Group & Participant Management API
 
-**Status (Phase 5C M2):** The metadata-only group routes and the organiser participant-management and invitation-token rotation routes in this document are implemented. Exclusion, draw/redraw, invite/join, reveal, and wishlist routes described in `docs/architecture.md` are **proposed** for later Phase 5C/5D milestones and are not implemented. M1/M2 made no database schema changes, migrations, auth/OTP implementation changes, or matching-engine changes.
+**Status (Phase 5C M3):** The metadata-only group routes, organiser participant-management and invitation-token rotation routes, stateless public exclusion feasibility validation, and organiser exclusion replacement/feasibility routes are implemented. Draw/redraw, invite/join, reveal, wishlist, and send-invite routes described in `docs/architecture.md` are **proposed** for later Phase 5C/5D milestones and are not implemented. M1/M2/M3 made no database schema changes, migrations, auth/OTP implementation changes, or matching-engine changes.
 
-**Verification boundary:** M2 unit tests use handler/store fakes plus a fake transaction wrapper whose first read throws. They cover handler contracts, validation, projections, token hashing, and transaction-wrapper failure propagation only. Live PostgreSQL query execution, rollback after a partial write, group-row `FOR UPDATE` locking under concurrency, and schema constraints remain unverified in this workspace; migrations have not been applied.
+**Verification boundary:** M2/M3 unit tests use handler/store fakes plus fake transaction wrappers, including a fake that throws before any read/write or inside the transaction callback. They cover handler contracts, validation, projections, token hashing, feasibility checks, canonical rule persistence calls, compatibility cleanup calls, and transaction-wrapper entry/failure propagation only. Live PostgreSQL query execution, rollback after a partial write, group-row `FOR UPDATE` locking under concurrency, and schema constraints remain unverified in this workspace; migrations have not been applied.
 
-All implemented endpoints require the existing `ss_session` cookie. Mutating requests also pass the shared Origin/Referer and Fetch Metadata policy. Errors use `{ error: { code, message, fieldErrors? } }`; internal database details, emails, and token material are not returned.
+All organiser endpoints require the existing `ss_session` cookie. The public exclusion-validation endpoint deliberately requires no session. All mutating requests pass the shared Origin/Referer and Fetch Metadata policy. Errors use `{ error: { code, message, fieldErrors? } }` except successful feasibility bodies and the direct `422` feasibility body documented below; internal database details, emails, token material, cross-group membership, and assignment data are not returned.
 
 ## Canonical shared contracts
 
@@ -22,7 +22,8 @@ These rules live in `src/lib/validation/schemas.ts` and are shared with the crea
 | `budgetMinor` | Optional integer `0–5,000,000` paise (₹50,000) or `null`; this is the group budget cap. Wishlist item prices use a separate ₹5,00,000 cap |
 | `description` | Trimmed, non-empty, 1–2,048 characters when supplied; `null`/omitted remains accepted by the metadata API. The wizard requires a non-empty invitation message |
 | `excludeMode` | `none` or `manual`; defaults to `none`. `previous_draw` is retained only in the database enum and is rejected by API/domain schemas. `wishlist_only` groups must use `none` |
-| Exclusion rules | Canonical `{ giverId, excludedId, direction }` with `direction: "mutual" \| "one_way"` (default `mutual`); `participantIds` identifies the active drawing set on the validation endpoint |
+| Exclusion rules | Canonical `{ giverId, excludedId, direction }` with `direction: "mutual" \| "one_way"` (default `mutual`); `participantIds` identifies the active drawing set on the validation endpoint. Request bodies are strict; at most 5,000 rules are accepted per request and raw JSON bodies are capped at 1 MiB |
+| Group exclusion mode update | `PUT /exclusions` accepts only `none` or `manual`; `none` requires an empty `rules` array, while `manual` accepts an empty or non-empty array |
 
 ### Exclusion mapping contract
 
@@ -31,6 +32,33 @@ These rules live in `src/lib/validation/schemas.ts` and are shared with the crea
 - Duplicate rules (including reversed mutual pairs), overlapping mutual/one-way rules, duplicate directed rows, unknown/missing participant IDs, and self-exclusions are rejected.
 - Exclusions require at least 4 active drawing participants and are forbidden for `wishlist_only` groups.
 - Pure helpers: `src/lib/validation/exclusions.ts` (`validateExclusionRules`, `expandExclusionRules`, `reconstructExclusionRules`, `canonicalizeExclusionRules`).
+- Group-scoped persistence normalizes participant UUID rule IDs to lowercase before validation and uses `checkFeasibility()` (pure Hopcroft–Karp plus Hall bottleneck diagnostics). It never calls the assignment generation solver or reads/writes assignment rows.
+
+## Validate exclusions (public)
+
+`POST /api/groups/validate-exclusions` — **Existing**
+
+Stateless feasibility pre-check for the creation wizard and exclusion editors. No session or cookie is required. Requests must be same-origin (Origin/Referer plus Fetch Metadata) and are rate-limited by client IP using the existing database fixed-window limiter: 60 requests per 60-second window by default (`EXCLUSION_VALIDATION_RATE_LIMIT` / `EXCLUSION_VALIDATION_RATE_WINDOW_SECONDS`). The bucket key uses `TRUSTED_PROXY_HOPS`-aware client IP extraction; deployments without trusted proxy configuration fall back to a shared `unknown` bucket. This protects the CPU-bounded feasibility check from abuse without calling persistence or assignment generation.
+
+Request body (strict JSON object):
+
+| Field | Type | Rules |
+|---|---|---|
+| `participantIds` | string[] | Unique opaque IDs, trimmed, 1–64 chars each, 3–500 entries |
+| `exclusions` | array | Defaults to `[]`; at most 5,000 rules |
+| `exclusions[].giverId` | string | Non-empty, trimmed, 1–64 chars; must be in `participantIds` and differ from `excludedId` |
+| `exclusions[].excludedId` | string | Non-empty, trimmed, 1–64 chars; must be in `participantIds` |
+| `exclusions[].direction` | `mutual` or `one_way` | Optional; defaults to `mutual` |
+
+Opaque local IDs (for example wizard-local IDs) are preserved and returned verbatim in diagnostics; the endpoint does not require UUIDs. Duplicate rule pairs, overlapping mutual/one-way rules, exclusions with fewer than 4 participants, and unknown participant IDs are rejected with `400 VALIDATION_ERROR` and field errors. Malformed JSON returns `400 INVALID_JSON`; oversized bodies return `400 VALIDATION_ERROR`.
+
+Responses include `Cache-Control: private, no-store`:
+
+- `200 { feasible: true }` when a complete valid draw exists.
+- `422 { feasible: false, reason, code?, bottleneck? }` when infeasible. `reason` is a safe human-readable explanation; optional `code`/`bottleneck` come from the pure feasibility result (for example Hall witness IDs that the caller supplied). Internal counts and assignment data are not exposed.
+- `429 RATE_LIMITED` with `Retry-After` seconds (and `retryAfterSeconds` in the body) when the window limit is exceeded.
+- `403 FORBIDDEN_ORIGIN` for cross-origin requests (checked before consuming rate-limit quota).
+- Generic `500 INTERNAL_ERROR` on unexpected failures without database/internal details.
 
 ## Create a group
 
@@ -72,6 +100,40 @@ The group ID must be a UUID. Only the organiser can access the detail response. 
 Accepts a non-empty subset of the mutable metadata: `title`, `occasion`, `eventDate`, `budgetMinor`, `currency`, `description`, and `excludeMode`. `id`, `organiserUserId`, `type`, `status`, draw timestamps, and participant fields are immutable here. Only `draft` and `open` groups are editable. A drawn or archived group returns `409 GROUP_NOT_EDITABLE`; an inaccessible group returns `404`.
 
 The same canonical limits apply. A `wishlist_only` group cannot be switched to `manual` exclusions; the service returns `400 GROUP_INVALID_SETTINGS`. `previous_draw` is rejected by schema validation.
+
+When `excludeMode` is changed to `none`, the update transaction locks the owned group row and deletes manual exclusion rows for that group after confirming the group is editable (`draft`/`open`), alongside the metadata update. Preserved `previous_draw` rows and metadata-only/manual-mode updates are untouched. Non-editable or inaccessible groups return the existing `409`/`404` and perform no cleanup.
+
+## Replace group exclusions (organiser)
+
+`PUT /api/groups/{groupId}/exclusions` — **Existing**
+
+Organiser-only and owner-scoped; requires the session cookie and same-origin mutation protection. The group ID must be a UUID. Request body is a strict JSON object:
+
+| Field | Type | Rules |
+|---|---|---|
+| `excludeMode` | `none` or `manual` | Required; `previous_draw` and other values are rejected |
+| `rules` | array | Defaults to `[]`; at most 5,000 rules; must be empty when `excludeMode` is `none` |
+| `rules[].giverId` | string | Non-empty, trimmed, 1–64 chars; normalized lowercase; must reference an active (`participatesInDraw = true`) participant in this group |
+| `rules[].excludedId` | string | Non-empty, trimmed, 1–64 chars; normalized lowercase; must reference an active participant in this group and differ from `giverId` |
+| `rules[].direction` | `mutual` or `one_way` | Optional; defaults to `mutual` |
+
+Validation and lifecycle behavior:
+
+- Unknown or foreign groups return `404 GROUP_NOT_FOUND`; invalid group IDs return `400 INVALID_GROUP_ID`.
+- Only owned `draft` or `open` groups are editable; `drawn` and `archived` groups return `409 GROUP_NOT_EDITABLE`.
+- `wishlist_only` groups reject exclusion edits with `400 GROUP_INVALID_SETTINGS`.
+- Rules must reference active participants in the same group. Inactive, foreign, unknown, self, duplicate, overlapping, or malformed rule IDs return `400 VALIDATION_ERROR` with field errors and never reveal cross-group membership.
+- Strict request bodies and rule arrays over the bounds return `400 VALIDATION_ERROR`; malformed JSON returns `400 INVALID_JSON`; unexpected fields are rejected with `400 VALIDATION_ERROR`.
+
+Persistence is atomic and runs in a single transaction: lock the owned group row with `FOR UPDATE`, check status/type, load active drawers in deterministic order, validate membership, run `checkFeasibility()`, return unchanged with `422` if infeasible (before any write), delete only `source = 'manual'` rows for the group, expand rules to directed rows and chunk-insert with `source = 'manual'`, update `excludeMode`/`updatedAt`, and return canonical reconstructed rules sorted deterministically by giver/excluded/direction. Reciprocal one-way rows return as one `mutual` rule. `previous_draw` rows are preserved by the replacement workflow. Feasibility never calls assignment generation or reads/writes `assignments`.
+
+Responses include `Cache-Control: private, no-store`:
+
+- `200 { feasible: true, rules }` with canonical rules.
+- `422 { feasible: false, reason, code?, bottleneck? }` for infeasible rules; existing rules and group mode remain unchanged.
+- Error statuses per the table below (`400`, `401`, `403`, `404`, `409`, `500`).
+
+**M3 verification boundary:** Handler tests use an in-memory exclusion store and fake rate-limit store; store/compatibility tests use fake Drizzle transaction/query builders. They verify transaction entry, `FOR UPDATE` request, statement order, rule expansion/chunking, canonical responses, compatibility cleanup statements, failure propagation, and assignment-solver isolation. They do **not** prove live PostgreSQL rollback after partial writes, actual row-lock blocking/concurrency, migration/schema enforcement, or rate-limit behavior under a real database.
 
 ## Archive group
 
@@ -147,6 +209,8 @@ Accepts a non-empty strict subset of `{ name?, email?, participatesInDraw? }`, w
 
 Success: `200 { participant }` using the safe projection. The invitation token is not changed by a profile update. Missing/foreign participants return `404 PARTICIPANT_NOT_FOUND`; duplicate names return `400 VALIDATION_ERROR`; drawn/archived groups return `409 GROUP_NOT_EDITABLE`.
 
+When a participant update changes `participatesInDraw` from `true` to `false`, the same transaction deletes exclusion rows in that group where the participant is either `giver_id` or `excluded_receiver_id` (both manual and historical sources) before returning the unchanged safe projection. Other profile updates, deletes, organiser protections, and token rotation behavior are unchanged.
+
 ### Remove participant
 
 `DELETE /api/groups/{groupId}/participants/{participantId}` — **Existing**
@@ -167,13 +231,15 @@ M2 unit tests exercise the HTTP handlers and service with a fake participant sto
 
 | Status | Meaning |
 |---|---|
-| `400` | Invalid JSON/UUID, malformed pagination, immutable field, invalid type/settings combination, duplicate participant name, participant cap reached, or Zod validation failure |
+| `400` | Invalid JSON/UUID, malformed pagination, immutable field, invalid type/settings combination, invalid/duplicate/inactive exclusion rule, `none` with non-empty rules, duplicate participant name, participant cap reached, or Zod validation failure |
 | `401` | Missing/invalid session |
 | `403` | Cross-origin mutation rejected |
 | `404` | Group/participant missing, or group/participant not owned by the authenticated organiser (generic codes: `GROUP_NOT_FOUND`, `PARTICIPANT_NOT_FOUND`) |
 | `409` | Group lifecycle state disallows the operation, or a protected/assigned participant cannot be removed (`GROUP_NOT_EDITABLE`, `PARTICIPANT_ORGANISER_PROTECTED`, `PARTICIPANT_HAS_ASSIGNMENTS`) |
-| `500` | Generic internal failure; database details, emails, and token material are not exposed |
+| `422` | Exclusion combination is infeasible; body is `{ feasible: false, reason, code?, bottleneck? }` and no persistence changes occur |
+| `429` | Public exclusion-validation rate limit exceeded (`RATE_LIMITED`, with `Retry-After`) |
+| `500` | Generic internal failure; database details, emails, token material, and assignment data are not exposed |
 
 ## Not included in this API phase
 
-Participant invitation email delivery (`send-invite`), exclusion rule CRUD/feasibility checks, join links, draw/redraw, reveals, wish lists, and dashboard/group UI remain **proposed** contracts in `docs/architecture.md` and are not implemented. The generated schema migrations were not applied; live PostgreSQL integration and browser E2E testing remain pending until configured infrastructure is available.
+Participant invitation email delivery (`send-invite`), join links, draw/redraw, reveals, wish lists, and dashboard/group UI remain **proposed** contracts in `docs/architecture.md` and are not implemented. The generated schema migrations were not applied; live PostgreSQL integration and browser E2E testing remain pending until configured infrastructure is available.

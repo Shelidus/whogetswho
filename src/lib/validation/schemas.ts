@@ -13,6 +13,7 @@ import {
 export const MIN_GROUP_SIZE = 3;
 export const MAX_GROUP_SIZE = 500;
 export const MIN_SIZE_FOR_EXCLUSIONS = 4;
+export const MAX_EXCLUSION_RULES = 5000;
 export const PARTICIPANT_NAME_MAX_LENGTH = 32;
 export const GROUP_NAME_MAX_LENGTH = 64;
 export const MESSAGE_MAX_LENGTH = 2048;
@@ -275,6 +276,7 @@ export const exclusionRuleSchema = z
     excludedId: z.string().trim().min(1).max(64),
     direction: z.enum(EXCLUSION_DIRECTIONS).default('mutual'),
   })
+  .strict()
   .refine((rule) => rule.giverId !== rule.excludedId, {
     message: 'A participant cannot exclude themselves.',
   });
@@ -285,8 +287,12 @@ export const validateExclusionsSchema = z
       .array(z.string().trim().min(1).max(64))
       .min(MIN_GROUP_SIZE)
       .max(MAX_GROUP_SIZE),
-    exclusions: z.array(exclusionRuleSchema).default([]),
+    exclusions: z
+      .array(exclusionRuleSchema)
+      .max(MAX_EXCLUSION_RULES, `A request can include at most ${MAX_EXCLUSION_RULES} rules.`)
+      .default([]),
   })
+  .strict()
   .superRefine((data, ctx) => {
     const seenParticipants = new Set<string>();
     data.participantIds.forEach((participantId, index) => {
@@ -337,9 +343,20 @@ export const validateExclusionsSchema = z
 export const updateExclusionsSchema = z
   .object({
     excludeMode: excludeModeSchema,
-    rules: z.array(exclusionRuleSchema).default([]),
+    rules: z
+      .array(exclusionRuleSchema)
+      .max(MAX_EXCLUSION_RULES, `A request can include at most ${MAX_EXCLUSION_RULES} rules.`)
+      .default([]),
   })
+  .strict()
   .superRefine((data, ctx) => {
+    if (data.excludeMode === 'none' && data.rules.length > 0) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['rules'],
+        message: 'Exclusions must be empty when excludeMode is none.',
+      });
+    }
     for (const issue of validateExclusionRules(data.rules)) {
       ctx.addIssue({
         code: 'custom',

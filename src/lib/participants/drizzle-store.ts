@@ -1,6 +1,6 @@
 import { and, asc, eq, or } from 'drizzle-orm';
 import { getDb } from '@/lib/db';
-import { assignments, groups, participants } from '@/lib/db/schema';
+import { assignments, exclusions, groups, participants } from '@/lib/db/schema';
 import { getParticipantNameKey, MAX_GROUP_SIZE } from '@/lib/validation/schemas';
 import type {
   ParticipantCreateData,
@@ -123,13 +123,14 @@ export function createDrizzleParticipantStore(db = getDb()): ParticipantStore {
         if (!canEditRoster(group.status)) return { status: 'group_not_editable' as const };
 
         const currentRows = await tx
-          .select({ id: participants.id })
+          .select({ id: participants.id, participatesInDraw: participants.participatesInDraw })
           .from(participants)
           .where(
             and(eq(participants.groupId, groupId), eq(participants.id, canonicalParticipantId)),
           )
           .limit(1);
-        if (!currentRows[0]) return { status: 'participant_not_found' as const };
+        const current = currentRows[0];
+        if (!current) return { status: 'participant_not_found' as const };
 
         if (data.name !== undefined) {
           const siblings = await tx
@@ -161,6 +162,21 @@ export function createDrizzleParticipantStore(db = getDb()): ParticipantStore {
           .returning(participantColumns);
         const row = updated[0];
         if (!row) return { status: 'participant_not_found' as const };
+
+        if (current.participatesInDraw && data.participatesInDraw === false) {
+          await tx
+            .delete(exclusions)
+            .where(
+              and(
+                eq(exclusions.groupId, groupId),
+                or(
+                  eq(exclusions.giverId, canonicalParticipantId),
+                  eq(exclusions.excludedReceiverId, canonicalParticipantId),
+                ),
+              ),
+            );
+        }
+
         return { status: 'updated' as const, participant: toParticipantRecord(row) };
       });
     },

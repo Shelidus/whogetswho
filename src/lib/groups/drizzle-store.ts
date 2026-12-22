@@ -1,6 +1,6 @@
 import { and, count, desc, eq, inArray } from 'drizzle-orm';
 import { getDb } from '@/lib/db';
-import { groups, participants } from '@/lib/db/schema';
+import { exclusions, groups, participants } from '@/lib/db/schema';
 import type {
   GroupCreateData,
   GroupListItem,
@@ -45,7 +45,10 @@ export function createDrizzleGroupStore(db = getDb()): GroupStore {
 
     async listOwnedGroups(organiserUserId, { limit, offset }) {
       const [totalRows, rows] = await Promise.all([
-        db.select({ total: count() }).from(groups).where(eq(groups.organiserUserId, organiserUserId)),
+        db
+          .select({ total: count() })
+          .from(groups)
+          .where(eq(groups.organiserUserId, organiserUserId)),
         db
           .select({ group: groups, participantCount: count(participants.id) })
           .from(groups)
@@ -89,28 +92,44 @@ export function createDrizzleGroupStore(db = getDb()): GroupStore {
     },
 
     async updateOwnedEditableGroup(groupId, organiserUserId, data: GroupUpdateData) {
-      const values = {
-        ...(data.title !== undefined ? { title: data.title } : {}),
-        ...(data.occasion !== undefined ? { occasion: data.occasion } : {}),
-        ...(data.eventDate !== undefined ? { eventDate: data.eventDate } : {}),
-        ...(data.budgetMinor !== undefined ? { budgetMinor: data.budgetMinor } : {}),
-        ...(data.currency !== undefined ? { currency: data.currency } : {}),
-        ...(data.message !== undefined ? { message: data.message } : {}),
-        ...(data.excludeMode !== undefined ? { excludeMode: data.excludeMode } : {}),
-        updatedAt: new Date(),
-      };
-      const rows = await db
-        .update(groups)
-        .set(values)
-        .where(
-          and(
-            eq(groups.id, groupId),
-            eq(groups.organiserUserId, organiserUserId),
-            inArray(groups.status, ['draft', 'open']),
-          ),
-        )
-        .returning();
-      return rows[0] ? toGroupRecord(rows[0]) : null;
+      return db.transaction(async (tx) => {
+        // Lock the group row so metadata changes and exclusion cleanup share
+        // the same serialization point as roster and exclusion writes.
+        const groupRows = await tx
+          .select({ id: groups.id, status: groups.status })
+          .from(groups)
+          .where(and(eq(groups.id, groupId), eq(groups.organiserUserId, organiserUserId)))
+          .limit(1)
+          .for('update');
+        const group = groupRows[0];
+        if (!group) return null;
+        if (group.status !== 'draft' && group.status !== 'open') return null;
+
+        const values = {
+          ...(data.title !== undefined ? { title: data.title } : {}),
+          ...(data.occasion !== undefined ? { occasion: data.occasion } : {}),
+          ...(data.eventDate !== undefined ? { eventDate: data.eventDate } : {}),
+          ...(data.budgetMinor !== undefined ? { budgetMinor: data.budgetMinor } : {}),
+          ...(data.currency !== undefined ? { currency: data.currency } : {}),
+          ...(data.message !== undefined ? { message: data.message } : {}),
+          ...(data.excludeMode !== undefined ? { excludeMode: data.excludeMode } : {}),
+          updatedAt: new Date(),
+        };
+        const rows = await tx
+          .update(groups)
+          .set(values)
+          .where(and(eq(groups.id, groupId), eq(groups.organiserUserId, organiserUserId)))
+          .returning();
+        const row = rows[0];
+        if (!row) return null;
+
+        if (data.excludeMode === 'none') {
+          await tx
+            .delete(exclusions)
+            .where(and(eq(exclusions.groupId, groupId), eq(exclusions.source, 'manual')));
+        }
+        return toGroupRecord(row);
+      });
     },
 
     async archiveOwnedGroup(groupId, organiserUserId) {
