@@ -1,4 +1,8 @@
-import { MAX_GROUP_BUDGET_MINOR } from '@/lib/validation/schemas';
+import {
+  MAX_GROUP_BUDGET_MINOR,
+  OCCASION_PRESETS,
+  isRealCalendarDate,
+} from '@/lib/validation/schemas';
 
 /**
  * Clean-room wizard catalog derived from the verified public research
@@ -30,13 +34,23 @@ export const GLOBAL_BUDGET_TIERS_MINOR = [
   400_000, 500_000, 750_000, 1_000_000, 1_250_000, 2_500_000, 3_750_000, 5_000_000,
 ] as const;
 
-export const OTHER_EVENT_NAME = 'Other';
+const SECRET_SANTA_NAME = OCCASION_PRESETS[0]!;
+const CHRISTMAS_NAME = OCCASION_PRESETS[1]!;
+const NEW_YEARS_EVE_NAME = OCCASION_PRESETS[2]!;
+const DIWALI_NAME = OCCASION_PRESETS[3]!;
+const WORLD_CHILDRENS_DAY_NAME = OCCASION_PRESETS[4]!;
+const VALENTINES_DAY_NAME = OCCASION_PRESETS[5]!;
+const RAKSHA_BANDHAN_NAME = OCCASION_PRESETS[6]!;
+const EID_NAME = OCCASION_PRESETS[7]!;
+const MOTHERS_DAY_NAME = OCCASION_PRESETS[8]!;
+const FATHERS_DAY_NAME = OCCASION_PRESETS[9]!;
+export const OTHER_EVENT_NAME = OCCASION_PRESETS[10]!;
 export const INITIAL_VISIBLE_EVENT_COUNT = 5;
 
 export const WIZARD_EVENTS: readonly WizardEventPreset[] = [
   {
     slug: 'secret-santa',
-    name: 'Secret Santa',
+    name: SECRET_SANTA_NAME,
     year: 2026,
     dates: [
       { value: '2026-12-23', label: 'Wednesday, 23 December 2026' },
@@ -49,7 +63,7 @@ export const WIZARD_EVENTS: readonly WizardEventPreset[] = [
   },
   {
     slug: 'christmas',
-    name: 'Christmas',
+    name: CHRISTMAS_NAME,
     year: 2026,
     dates: [
       { value: '2026-12-23', label: 'Wednesday, 23 December 2026' },
@@ -62,7 +76,7 @@ export const WIZARD_EVENTS: readonly WizardEventPreset[] = [
   },
   {
     slug: 'new-years-eve',
-    name: "New Year's Eve",
+    name: NEW_YEARS_EVE_NAME,
     year: 2026,
     dates: [
       { value: '2026-12-31', label: 'Thursday, 31 December 2026' },
@@ -75,7 +89,7 @@ export const WIZARD_EVENTS: readonly WizardEventPreset[] = [
   },
   {
     slug: 'diwali',
-    name: 'Diwali',
+    name: DIWALI_NAME,
     year: 2026,
     dates: [
       { value: '2026-12-24', label: 'Thursday, 24 December 2026' },
@@ -88,7 +102,7 @@ export const WIZARD_EVENTS: readonly WizardEventPreset[] = [
   },
   {
     slug: 'world-childrens-day',
-    name: "World Children's Day",
+    name: WORLD_CHILDRENS_DAY_NAME,
     year: 2026,
     dates: [
       { value: '2026-12-25', label: 'Friday, 25 December 2026' },
@@ -100,7 +114,7 @@ export const WIZARD_EVENTS: readonly WizardEventPreset[] = [
   },
   {
     slug: 'valentines-day',
-    name: "Valentine's Day",
+    name: VALENTINES_DAY_NAME,
     year: 2027,
     dates: [
       { value: '2026-12-20', label: 'Sunday, 20 December 2026' },
@@ -112,7 +126,7 @@ export const WIZARD_EVENTS: readonly WizardEventPreset[] = [
   },
   {
     slug: 'raksha-bandhan',
-    name: 'Raksha Bandhan',
+    name: RAKSHA_BANDHAN_NAME,
     year: 2026,
     dates: [{ value: '2026-12-25', label: 'Friday, 25 December 2026' }],
     suggestedBudgetsMinor: [200_000, 50_000],
@@ -121,7 +135,7 @@ export const WIZARD_EVENTS: readonly WizardEventPreset[] = [
   },
   {
     slug: 'eid',
-    name: 'Eid',
+    name: EID_NAME,
     year: 2027,
     dates: [{ value: '2027-03-09', label: 'Tuesday, 09 March 2027' }],
     suggestedBudgetsMinor: [200_000],
@@ -130,7 +144,7 @@ export const WIZARD_EVENTS: readonly WizardEventPreset[] = [
   },
   {
     slug: 'mothers-day',
-    name: "Mother's Day",
+    name: MOTHERS_DAY_NAME,
     year: 2027,
     dates: [],
     suggestedBudgetsMinor: [200_000, 150_000, 100_000, 50_000, 20_000],
@@ -139,7 +153,7 @@ export const WIZARD_EVENTS: readonly WizardEventPreset[] = [
   },
   {
     slug: 'fathers-day',
-    name: "Father's Day",
+    name: FATHERS_DAY_NAME,
     year: 2027,
     dates: [],
     suggestedBudgetsMinor: [200_000, 150_000, 100_000, 50_000, 20_000],
@@ -231,9 +245,7 @@ export function formatInrMinor(minor: number): string {
 }
 
 export function isRealIsoDate(value: string): boolean {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
-  const parsed = new Date(`${value}T00:00:00.000Z`);
-  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+  return isRealCalendarDate(value);
 }
 
 export function formatIsoDateLong(value: string): string {

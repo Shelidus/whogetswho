@@ -1,4 +1,8 @@
-import { MIN_SIZE_FOR_EXCLUSIONS, MAX_GROUP_SIZE } from '@/lib/validation/schemas';
+import {
+  MIN_SIZE_FOR_EXCLUSIONS,
+  MAX_GROUP_SIZE,
+  findDuplicateParticipantNames as findDuplicateNameLabels,
+} from '@/lib/validation/schemas';
 import type {
   ExclusionDirection,
   ExclusionMode,
@@ -118,20 +122,11 @@ export function addParticipantSlotBatch(state: WizardState): WizardState {
   };
 }
 
-/** Returns duplicate display names (case-insensitive) as a non-blocking UI warning. */
+/** Returns duplicate display names (case-insensitive) using the shared validation rule. */
 export function findDuplicateParticipantNames(
   participants: readonly WizardParticipant[],
 ): string[] {
-  const counts = new Map<string, { display: string; count: number }>();
-  for (const participant of participants) {
-    const display = participant.name.trim();
-    if (!display) continue;
-    const key = display.toLocaleLowerCase();
-    const existing = counts.get(key);
-    if (existing) existing.count += 1;
-    else counts.set(key, { display, count: 1 });
-  }
-  return [...counts.values()].filter((entry) => entry.count > 1).map((entry) => entry.display);
+  return findDuplicateNameLabels(participants.map((participant) => participant.name));
 }
 
 /** Names a giver cannot draw, honouring mutual rules in either stored direction. */

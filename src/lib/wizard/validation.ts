@@ -1,19 +1,28 @@
 import { z } from 'zod';
 import { checkFeasibility } from '@/lib/matching';
 import {
-  MESSAGE_MAX_LENGTH,
+  GROUP_NAME_MAX_LENGTH,
+  MAX_GROUP_SIZE,
   MIN_GROUP_SIZE,
   MIN_SIZE_FOR_EXCLUSIONS,
-  MAX_GROUP_SIZE,
-  MAX_GROUP_BUDGET_MINOR,
+  PARTICIPANT_NAME_MAX_LENGTH,
+  eventDateSchema as canonicalEventDateSchema,
+  findDuplicateParticipantNames,
+  getParticipantNameKey,
+  groupBudgetSchema,
+  groupNameSchema as canonicalGroupNameSchema,
+  invitationMessageSchema as canonicalInvitationMessageSchema,
+  occasionSchema as canonicalOccasionSchema,
   otpCodeSchema,
+  participantNameSchema as canonicalParticipantNameSchema,
+  validateExclusionRules,
 } from '@/lib/validation/schemas';
-import { findEventPreset, formatInrMinor, getMaxBudgetForOccasion, isRealIsoDate } from './catalog';
+import { formatInrMinor, getMaxBudgetForOccasion } from './catalog';
 import { getActiveDrawers, getNamedParticipants, getOrganiser } from './model';
 import type { WizardState, WizardStepIndex } from './state';
 
-export const WIZARD_NAME_MAX_LENGTH = 32;
-export const WIZARD_GROUP_NAME_MAX_LENGTH = 64;
+export const WIZARD_NAME_MAX_LENGTH = PARTICIPANT_NAME_MAX_LENGTH;
+export const WIZARD_GROUP_NAME_MAX_LENGTH = GROUP_NAME_MAX_LENGTH;
 export const EMAIL_LENGTH_MESSAGE =
   'The email address is incorrect or can not be checked at the moment. Start again please.';
 
@@ -30,51 +39,17 @@ export const organiserNameSchema = z
   .min(1, 'Enter your name.')
   .max(WIZARD_NAME_MAX_LENGTH, `Name must be ${WIZARD_NAME_MAX_LENGTH} characters or fewer.`);
 
-export const participantNameSchema = z
-  .string()
-  .trim()
-  .max(WIZARD_NAME_MAX_LENGTH, `Name must be ${WIZARD_NAME_MAX_LENGTH} characters or fewer.`);
+export const participantNameSchema = canonicalParticipantNameSchema;
 
-export const groupNameSchema = z
-  .string()
-  .trim()
-  .min(1, 'Enter a celebration name')
-  .max(
-    WIZARD_GROUP_NAME_MAX_LENGTH,
-    `Celebration name must be ${WIZARD_GROUP_NAME_MAX_LENGTH} characters or fewer.`,
-  );
+export const groupNameSchema = canonicalGroupNameSchema;
 
-export const eventOccasionSchema = z
-  .string()
-  .trim()
-  .min(1, 'Choose an occasion for your celebration.')
-  .refine((value) => findEventPreset(value) !== null, 'Choose an occasion for your celebration.');
+export const eventOccasionSchema = canonicalOccasionSchema;
 
-export const eventDateSchema = z
-  .string()
-  .nullable()
-  .refine(
-    (value): value is string => typeof value === 'string' && isRealIsoDate(value),
-    'Choose a date.',
-  );
+export const eventDateSchema = canonicalEventDateSchema;
 
-export const budgetSchema = z
-  .number({ error: 'Enter a valid gift amount.' })
-  .int('Enter a valid gift amount.')
-  .min(0, 'Enter a valid gift amount.')
-  .max(
-    MAX_GROUP_BUDGET_MINOR,
-    `Gift amount must be between ₹0 and ${formatInrMinor(MAX_GROUP_BUDGET_MINOR)}.`,
-  );
+export const budgetSchema = groupBudgetSchema;
 
-export const invitationMessageSchema = z
-  .string()
-  .trim()
-  .min(1, 'Write a message.')
-  .max(
-    MESSAGE_MAX_LENGTH,
-    `Message must be ${MESSAGE_MAX_LENGTH.toLocaleString('en-US')} characters or fewer.`,
-  );
+export const invitationMessageSchema = canonicalInvitationMessageSchema;
 
 /**
  * Client email validation follows the researched public-boundary rules and
@@ -188,15 +163,14 @@ function validateParticipantsStep(state: WizardState): WizardFieldErrors {
     }
   }
 
-  const nameCounts = new Map<string, number>();
+  const duplicateNameKeys = new Set(
+    findDuplicateParticipantNames(namedParticipants.map((participant) => participant.name)).map(
+      (name) => getParticipantNameKey(name),
+    ),
+  );
   for (const participant of namedParticipants) {
-    const key = participant.name.trim().toLocaleLowerCase();
-    if (!key) continue;
-    nameCounts.set(key, (nameCounts.get(key) ?? 0) + 1);
-  }
-  for (const participant of namedParticipants) {
-    const key = participant.name.trim().toLocaleLowerCase();
-    if ((nameCounts.get(key) ?? 0) > 1) {
+    const key = getParticipantNameKey(participant.name);
+    if (duplicateNameKeys.has(key)) {
       errors[`participant.${participant.id}`] =
         `${participant.name.trim()} has already been added.`;
     }
@@ -228,7 +202,6 @@ function validateExclusionsStep(state: WizardState): WizardFieldErrors {
   if (state.exclusions.length === 0) return errors;
 
   const activeIds = new Set(drawers.map((participant) => participant.id));
-  const seen = new Set<string>();
   for (const rule of state.exclusions) {
     if (
       rule.giverId === rule.excludedId ||
@@ -237,16 +210,20 @@ function validateExclusionsStep(state: WizardState): WizardFieldErrors {
     ) {
       errors.exclusions =
         'Some exclusions refer to people who are not drawing a name. Review your exclusions.';
-      continue;
+      return errors;
     }
-    const key = `${rule.giverId}|${rule.excludedId}|${rule.direction}`;
-    if (seen.has(key)) {
-      errors.exclusions = 'Duplicate exclusion rules were found. Review your exclusions.';
-      continue;
-    }
-    seen.add(key);
   }
-  if (errors.exclusions) return errors;
+
+  const exclusionIssues = validateExclusionRules(state.exclusions);
+  if (exclusionIssues.length > 0) {
+    const hasDuplicateOrOverlap = exclusionIssues.some(
+      (issue) => issue.code === 'DUPLICATE_RULE' || issue.code === 'OVERLAPPING_RULE',
+    );
+    errors.exclusions = hasDuplicateOrOverlap
+      ? 'Duplicate exclusion rules were found. Review your exclusions.'
+      : 'Some exclusion rules are invalid. Review your exclusions.';
+    return errors;
+  }
 
   const feasibility = checkFeasibility(
     {

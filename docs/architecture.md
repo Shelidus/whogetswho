@@ -2,6 +2,7 @@
 
 > **Status**: Phase 4 **APPROVED** (2026-12-19) — proceeding to Phase 4.5 bootstrap.
 > Approved decisions: Next.js App Router + TS + Tailwind + shadcn/ui + Zod + Drizzle ORM + PostgreSQL (Neon) + Vercel; 6-digit OTP (10-min TTL); strict organiser privacy (never sees secret assignments); mutual exclusions default with optional one-way toggle; Mailpit/console adapter locally + Resend interface for production; separated feasibility check & assignment generation with honest randomness guarantees.
+> **Phase 5C M1 contract reconciliation (2026-12-21)**: Canonical validation, exclusion-mapping, OTP, and capability-token contracts documented in this file and `docs/api-groups.md`; existing versus proposed endpoints are explicitly marked. No schema, migration, route, auth implementation, or matching-engine changes were made in M1.
 > **Attribution rule**: Throughout this document, every requirement is tagged as:
 > - **[DN-VERIFIED]**: directly observed behavior in Drawnames India (`research/01–06`).
 > - **[DN-INFERRED]**: deduced pattern from Drawnames metadata/structure.
@@ -207,8 +208,9 @@ erDiagram
   - `ON DELETE CASCADE` on `group_id` so redraws replace the entire round atomically inside a single SQL transaction.
 - **`GIFT_RESERVATIONS`**: `UNIQUE (item_id)` prevents double-claiming a gift; API **never** returns `reserved_by_participant_id` to the wishlist owner (anonymous reservation!).
 - **Minor currency units**: `budget_minor` and `price_minor` stored as integers (INR × 100 paise), matching **[DN-VERIFIED]** convention.
-- **Token hygiene**: `invite_token_hash`, `open_join_token_hash`, `session.token_hash`, and `otp_challenges.code_hash` store **only HMAC-SHA256 digests** — raw tokens are returned/emailed once and never persisted in plaintext.
-- **Bounds** (**[DN-VERIFIED]**): app enforces `3 <= participants <= 500`, `message <= 2048` chars, `exclusions` enabled when `drawMembers >= 4`.
+- **Token hygiene**: `invite_token_hash`, `open_join_token_hash`, `session.token_hash`, and `otp_challenges.code_hash` store **only domain-separated HMAC-SHA256 digests** (via `hashCapabilityToken` / `hashOtpCode` with the corresponding server secret) — raw tokens/codes are returned or emailed once and never persisted in plaintext or logged.
+- **Bounds** (**[DN-VERIFIED]**): app enforces `3 <= participants <= 500`, `message <= 2048` chars, `exclusions` enabled when active `drawMembers >= 4`. Canonical shared validation adds: participant/organiser name `1–32` chars, group/celebration name `1–64` chars, invitation message trimmed `1–2048` chars, group budget `0–5,000,000` paise (₹50,000), 11 researched occasion presets, real `YYYY-MM-DD` event dates, and unique participant names compared case-insensitively after trimming. Wishlist item price uses its separate generous cap (₹5,00,000) and is not a group budget.
+- **Exclusion contract and mapping**: API rules are canonical `{ giverId, excludedId, direction }` with `direction: "mutual" | "one_way"` (default `mutual` in request schemas). `participantIds` identifies the active drawing set. Pure helpers in `src/lib/validation/exclusions.ts` expand a mutual rule into two directed persistence rows `(giver_id, excluded_receiver_id)` and a one-way rule into one row; reconstruction collapses reciprocal directed rows back into one canonical mutual rule and leaves unpaired rows as one-way. Duplicate rules (including reversed mutual pairs), overlapping mutual/one-way rules, duplicate directed rows, unknown/missing participant IDs, and self-exclusions are rejected. Exclusions are valid only for `draw` groups with at least 4 active drawing participants; `wishlist_only` groups must stay on `excludeMode: "none"` with no exclusions. Although the database enum retains `previous_draw` for forward compatibility, Phase 5C API/domain schemas reject it as unsupported.
 
 ---
 
@@ -216,61 +218,65 @@ erDiagram
 
 **[DECISION]** Clean REST endpoints replacing Drawnames' PascalCase RPC + full-object echo pattern. All mutating routes validate JSON with Zod, enforce Origin/CSRF checks, and return consistent `{ error: { code, message, fieldErrors? } }`.
 
+**Implementation status legend:** **Existing** = implemented and route wired now; **Proposed** = canonical target contract for later Phase 5C/5D milestones and not yet implemented as a route. M1 created no new API routes.
+
 ### Auth & Session
-| Method | Path | Auth | Request | Response / Errors |
-|---|---|---|---|---|
-| `POST` | `/api/auth/otp/request` | Public (RL) | `{ email, purpose: "signin" \| "create_group" }` | `200 { cooldownSeconds }` (identical shape whether account exists or not; `409` active cooldown returns remaining seconds; `429` rate limit) |
-| `POST` | `/api/auth/otp/verify` | Public (RL) | `{ email, code }` (6 digits) | `200 { user }` + sets `HttpOnly; Secure; SameSite=Lax` session cookie (`400` invalid/expired, `429` too many attempts) |
-| `POST` | `/api/auth/logout` | Session | `{}` | `204` (deletes session row + clears cookie) |
-| `GET` | `/api/auth/me` | Optional | — | `200 { user \| null }` |
+| Status | Method | Path | Auth | Request | Response / Errors |
+|---|---|---|---|---|---|
+| Existing | `POST` | `/api/auth/otp/request` | Public (RL) | `{ email, purpose: "signin" \| "create_group" }` (`purpose` defaults to `signin`) | `200 { status: "sent", cooldownSeconds, expiresInSeconds }` (identical shape whether account exists or not); `409 OTP_COOLDOWN` active cooldown; `429 RATE_LIMITED`; `503 OTP_DELIVERY_FAILED` (undelivered challenge unusable, request quota refunded) |
+| Existing | `POST` | `/api/auth/otp/verify` | Public (RL) | `{ email, code, purpose }` (6-digit `code`; `purpose` must match the challenge) | `200 { user }` + sets `HttpOnly; Secure; SameSite=Lax` session cookie; `400 OTP_INVALID` / `OTP_EXPIRED` / `OTP_ALREADY_USED`; `429 OTP_TOO_MANY_ATTEMPTS` (max 5) / `RATE_LIMITED` |
+| Existing | `POST` | `/api/auth/logout` | Session | `{}` | `204` (deletes session row + clears cookie) |
+| Existing | `GET` | `/api/auth/me` | Optional | — | `200 { user \| null }` |
 
 ### Groups & Setup Wizard
-| Method | Path | Auth | Request | Response / Notes |
-|---|---|---|---|---|
-| `POST` | `/api/groups/validate-exclusions` | Public (RL) | `{ memberIds[], exclusions[] }` | `200 { feasible: true }` or `422 { feasible: false, reason }` (stateless pre-check for wizard, inspired by **[DN-VERIFIED]** `/lottery/checkexcludes` + client timestamp guard) |
-| `POST` | `/api/groups` | Session | `{ type?, title, occasion, eventDate?, budgetMinor?, currency?, description?, excludeMode? }` | `201 { group, participantCount: 0 }` — transactionally creates metadata only; organiser ID comes from session |
-| `GET` | `/api/groups?page=1&limit=20` | Session | Pagination query | `200 { groups[], pagination }` — owned groups only, newest first, includes participant counts |
-| `GET` | `/api/groups/:groupId` | Organiser | — | `200 { group, participants[], participantCount }`; inaccessible groups return `404`; participant projection excludes emails/tokens and **never** returns secret assignments |
-| `PATCH` | `/api/groups/:groupId` | Organiser | Partial metadata (`title`, `occasion`, `eventDate`, `budgetMinor`, `currency`, `description`, `excludeMode`) | `200 { group }`; editable only while status is `draft` or `open` |
-| `POST` | `/api/groups/:groupId/archive` | Organiser | `{}` | `200 { status: "archived", alreadyArchived }`; idempotent and preserves participants/history |
+| Status | Method | Path | Auth | Request | Response / Notes |
+|---|---|---|---|---|---|
+| Proposed | `POST` | `/api/groups/validate-exclusions` | Public (RL) | `{ participantIds[], exclusions: [{ giverId, excludedId, direction? }] }` | `200 { feasible: true }` or `422 { feasible: false, reason }` (stateless pre-check for wizard; `participantIds` must be unique 3–500 IDs, exclusions require ≥4 active drawers, `direction` defaults to `mutual`; inspired by **[DN-VERIFIED]** `/lottery/checkexcludes` + client timestamp guard) |
+| Existing | `POST` | `/api/groups` | Session | `{ type?, title, occasion, eventDate?, budgetMinor?, currency?, description?, excludeMode? }` | `201 { group, participantCount: 0 }` — transactionally creates metadata only; organiser ID comes from session. `title` 1–64 trimmed, `occasion` one of 11 presets, `budgetMinor` 0–5,000,000 paise (₹50,000), `excludeMode` only `"none" \| "manual"` (`previous_draw` rejected), `wishlist_only` requires `"none"`; `eventDate`/`description` remain nullable/optional for backward compatibility but real-date/non-empty validation applies when supplied |
+| Existing | `GET` | `/api/groups?page=1&limit=20` | Session | Pagination query | `200 { groups[], pagination }` — owned groups only, newest first, includes participant counts |
+| Existing | `GET` | `/api/groups/:groupId` | Organiser | — | `200 { group, participants[], participantCount }`; inaccessible groups return `404`; participant projection excludes emails/tokens and **never** returns secret assignments |
+| Existing | `PATCH` | `/api/groups/:groupId` | Organiser | Partial metadata (`title`, `occasion`, `eventDate`, `budgetMinor`, `currency`, `description`, `excludeMode`) | `200 { group }`; editable only while status is `draft` or `open`; same canonical validation limits and `excludeMode` restrictions as create; `wishlist_only` cannot switch to `manual` |
+| Existing | `POST` | `/api/groups/:groupId/archive` | Organiser | `{}` | `200 { status: "archived", alreadyArchived }`; idempotent and preserves participants/history |
 
-**Phase 5B API boundary:** `occasion` is free text because the schema has no event-type enum; budgets are one optional `budgetMinor` integer because there are no separate minimum/maximum columns. `description` maps to the existing `groups.message` column. Group creation does not create participants or exclusions; those remain separate, not-yet-implemented management operations. No `DELETE` endpoint is provided because the approved domain rules do not authorize deleting historical groups.
+**Phase 5B/5C M1 API boundary:** `occasion` is stored as the preset-name string (no separate slug/enum column), and shared validation now accepts only the 11 researched preset names. Budget is one optional `budgetMinor` integer capped at ₹50,000; there are no separate minimum/maximum columns. `description` maps to the existing `groups.message` column. The existing metadata-only endpoint keeps `eventDate`/`description` nullable and optional for backward compatibility, while the canonical wizard completion contract requires a real non-null event date and a non-empty trimmed invitation message on the wizard steps (future completion/persistence work must enforce those required fields end-to-end). Group creation does not create participants or exclusions; those remain separate proposed management operations. No `DELETE` endpoint is provided because the approved domain rules do not authorize deleting historical groups.
 
 ### Participants & Invitations
-| Method | Path | Auth | Request | Response / Notes |
-|---|---|---|---|---|
-| `POST` | `/api/groups/:groupId/participants` | Organiser | `{ name, email?, participatesInDraw }` | `201 { participant, inviteUrl }` (blocked or warns if already drawn) |
-| `PATCH` | `/api/groups/:groupId/participants/:pid` | Organiser | `{ name?, email?, participatesInDraw? }` | `200 { participant }` |
-| `DELETE` | `/api/groups/:groupId/participants/:pid` | Organiser | — | `204` (if drawn, requires explicit redraw confirmation) |
-| `POST` | `/api/groups/:groupId/participants/:pid/send-invite` | Organiser (RL) | `{}` | `200 { sent: true }` (sends via `MailProvider`; returns `inviteUrl` for copy/WhatsApp sharing) |
-| `POST` | `/api/groups/:groupId/participants/:pid/rotate-token` | Organiser | `{}` | `200 { inviteUrl }` (invalidates leaked invite link) |
-| `GET` | `/api/join/:openToken` | Public | — | `200 { groupSummary, openSlots[] }` (no emails/assignments exposed) |
-| `POST` | `/api/join/:openToken` | Public (RL) | `{ name, email? }` | `201 { inviteUrl }` (only while `status === "open"`) |
+| Status | Method | Path | Auth | Request | Response / Notes |
+|---|---|---|---|---|---|
+| Proposed | `POST` | `/api/groups/:groupId/participants` | Organiser | `{ name, email?, participatesInDraw }` | `201 { participant, inviteUrl }` (blocked if already drawn; duplicate names are rejected case-insensitively after trimming) |
+| Proposed | `PATCH` | `/api/groups/:groupId/participants/:pid` | Organiser | `{ name?, email?, participatesInDraw? }` | `200 { participant }` (same canonical 1–32 name limit and duplicate-name rule) |
+| Proposed | `DELETE` | `/api/groups/:groupId/participants/:pid` | Organiser | — | `204` (if drawn, requires explicit redraw confirmation) |
+| Proposed | `POST` | `/api/groups/:groupId/participants/:pid/send-invite` | Organiser (RL) | `{}` | `200 { sent: true }` (sends via `MailProvider`; returns `inviteUrl` for copy/WhatsApp sharing) |
+| Proposed | `POST` | `/api/groups/:groupId/participants/:pid/rotate-token` | Organiser | `{}` | `200 { inviteUrl }` (invalidates leaked invite link) |
+| Proposed | `GET` | `/api/join/:openToken` | Public | — | `200 { groupSummary, openSlots[] }` (no emails/assignments exposed) |
+| Proposed | `POST` | `/api/join/:openToken` | Public (RL) | `{ name, email? }` | `201 { inviteUrl }` (only while `status === "open"`) |
 
 ### Exclusions & Draw Execution
-| Method | Path | Auth | Request | Response / Notes |
-|---|---|---|---|---|
-| `PUT` | `/api/groups/:groupId/exclusions` | Organiser | `{ excludeMode, rules: [{ giverId, excludedReceiverId }] }` | `200 { feasible: true, rules }` or `422 { feasible: false, reason }` (replaces atomically) |
-| `POST` | `/api/groups/:groupId/draw` | Organiser | `{ notifyParticipants?: boolean }` | `200 { status: "drawn", drawnAt, count }` — **never** returns assignments in response |
-| `POST` | `/api/groups/:groupId/redraw` | Organiser | `{ confirmReset: true, notifyParticipants?: boolean }` | `200 { status: "drawn", drawRound }` — replaces assignments & resets `revealed_at` |
+| Status | Method | Path | Auth | Request | Response / Notes |
+|---|---|---|---|---|---|
+| Proposed | `PUT` | `/api/groups/:groupId/exclusions` | Organiser | `{ excludeMode, rules: [{ giverId, excludedId, direction? }] }` | `200 { feasible: true, rules }` or `422 { feasible: false, reason }` (replaces atomically; `direction` defaults to `mutual`) |
+| Proposed | `POST` | `/api/groups/:groupId/draw` | Organiser | `{ notifyParticipants?: boolean }` | `200 { status: "drawn", drawnAt, count }` — **never** returns assignments in response |
+| Proposed | `POST` | `/api/groups/:groupId/redraw` | Organiser | `{ confirmReset: true, notifyParticipants?: boolean }` | `200 { status: "drawn", drawRound }` — replaces assignments & resets `revealed_at` |
+
+**Canonical exclusion contract:** API rules are `{ giverId, excludedId, direction }` with `direction: "mutual" | "one_way"` (default `mutual`). `participantIds` identifies the active drawing set on the stateless validation endpoint. Pure helpers in `src/lib/validation/exclusions.ts` expand a mutual rule into two directed persistence rows `(giver_id, excluded_receiver_id)` and a one-way rule into one row; reconstruction collapses reciprocal rows back into one canonical mutual rule and leaves unpaired rows as one-way. Duplicate rules (including reversed mutual pairs), overlapping mutual/one-way rules, duplicate directed rows, unknown/missing participant IDs, and self-exclusions are rejected. Exclusions require at least 4 active drawing participants and are forbidden for `wishlist_only` groups; the database enum retains `previous_draw`, but Phase 5C API/domain schemas reject it as unsupported.
 
 ### Private Assignment Reveal (Secret Boundary!)
-| Method | Path | Auth | Request | Response / Notes |
-|---|---|---|---|---|
-| `GET` | `/api/invite/:token` | Invite Token | — | `200 { group, participant, drawn: boolean, revealed: boolean, ownWishlist }` |
-| `POST` | `/api/invite/:token/reveal` | Invite Token | — | `200 { assignedRecipient: { id, name, wishlistItems[] } }` — sets `revealed_at`, records `opened_reveal`, **never** exposes any other giver's match |
+| Status | Method | Path | Auth | Request | Response / Notes |
+|---|---|---|---|---|---|
+| Proposed | `GET` | `/api/invite/:token` | Invite Token | — | `200 { group, participant, drawn: boolean, revealed: boolean, ownWishlist }` |
+| Proposed | `POST` | `/api/invite/:token/reveal` | Invite Token | — | `200 { assignedRecipient: { id, name, wishlistItems[] } }` — sets `revealed_at`, records `opened_reveal`, **never** exposes any other giver's match |
 
 ### Wish Lists & Anonymous Reservations
-| Method | Path | Auth | Request | Response / Notes |
-|---|---|---|---|---|
-| `GET` | `/api/invite/:token/wishlist` | Invite Token | — | `200 { wishlist, items[] }` (**strips** reservation data so owner cannot see who reserved!) |
-| `POST` | `/api/invite/:token/wishlist/items` | Invite Token | `{ title, url?, priceMinor?, notes? }` | `201 { item }` (validates `http:`/`https:` scheme only to block `javascript:` XSS) |
-| `PATCH` | `/api/invite/:token/wishlist/items/:itemId` | Invite Token (owner) | Partial fields | `200 { item }` |
-| `DELETE` | `/api/invite/:token/wishlist/items/:itemId` | Invite Token (owner) | — | `204` |
-| `POST` | `/api/invite/:token/reservations/:itemId` | Invite Token (non-owner) | `{}` | `201 { reserved: true }` (403 on own wishlist; 409 if already reserved) |
-| `DELETE` | `/api/invite/:token/reservations/:itemId` | Invite Token (reserver) | — | `204` |
+| Status | Method | Path | Auth | Request | Response / Notes |
+|---|---|---|---|---|---|
+| Proposed | `GET` | `/api/invite/:token/wishlist` | Invite Token | — | `200 { wishlist, items[] }` (**strips** reservation data so owner cannot see who reserved!) |
+| Proposed | `POST` | `/api/invite/:token/wishlist/items` | Invite Token | `{ title, url?, priceMinor?, notes? }` | `201 { item }` (validates `http:`/`https:` scheme only to block `javascript:` XSS) |
+| Proposed | `PATCH` | `/api/invite/:token/wishlist/items/:itemId` | Invite Token (owner) | Partial fields | `200 { item }` |
+| Proposed | `DELETE` | `/api/invite/:token/wishlist/items/:itemId` | Invite Token (owner) | — | `204` |
+| Proposed | `POST` | `/api/invite/:token/reservations/:itemId` | Invite Token (non-owner) | `{}` | `201 { reserved: true }` (403 on own wishlist; 409 if already reserved) |
+| Proposed | `DELETE` | `/api/invite/:token/reservations/:itemId` | Invite Token (reserver) | — | `204` |
 
-*(Optional Phase 2 endpoints: `GET /api/groups/:groupId/reuse` for prior-year cloning, `POST /api/gifts/search` server-proxied catalog, `POST /api/helpdesk/question` rate-limited FAQ.)*
+*(Optional Phase 2 endpoints are also proposed: `GET /api/groups/:groupId/reuse` for prior-year cloning, `POST /api/gifts/search` server-proxied catalog, `POST /api/helpdesk/question` rate-limited FAQ.)*
 
 ---
 
@@ -361,7 +367,7 @@ $$\forall u \in V:\quad \pi(u) \neq u \quad\text{and}\quad (u, \pi(u)) \notin E_
 | **Disconnected components / forced 2-cycles** (e.g. 2 couples excluding each other in $n=4$) | Valid cross-pairings found deterministically by Hopcroft–Karp |
 | **Impossible graph** (e.g. person excluded from all $n-1$ others, or Hall's Marriage Theorem violation) | Rejected immediately at `PUT /exclusions` with `422` + actionable explanation naming constrained members |
 | **Scale up to $n = 500$** (**[DN-VERIFIED]** `maxGroupSize`) | Hopcroft–Karp worst-case $O(n^{2.5})$ finishes cleanly inside serverless function timeout even at $n = 500$ |
-| **Duplicate names** | Identified internally by UUID, never by display name; UI warns on identical names |
+| **Duplicate names** | Internal identity is always UUID; duplicate participant names are rejected case-insensitively after trimming (canonical shared rule), not merely warned about |
 | **Redraw after reveal** | Organiser must confirm reset; replaces all `assignments` atomically, increments `draw_round`, clears `revealed_at` |
 
 ---
@@ -370,15 +376,16 @@ $$\forall u \in V:\quad \pi(u) \neq u \quad\text{and}\quad (u, \pi(u)) \notin E_
 
 ### Two Distinct Access Models
 1. **Organisers / Returning Users — Passwordless Email OTP** (mirrors **[DN-VERIFIED]** UX, hardened **[DECISION]**):
-   - **6-digit numeric OTP** (`crypto.randomInt(0, 1_000_000)`), **10-minute TTL**, single-use (`consumed_at`), max **5 verification attempts** per challenge.
-   - Stored as `HMAC-SHA256(OTP_SECRET, email + ":" + purpose + ":" + code)` (never plaintext).
-   - **Anti-enumeration**: `/api/auth/otp/request` returns identical `200 { cooldownSeconds }` for existing and new emails.
-   - **Rate limiting** via `rate_limits` table: per-email (e.g., 1/60s, 5/hour) and per-IP (e.g., 15/hour) → returns `429`.
-   - **Session cookie**: random 256-bit token, stored hashed (`SHA-256`) in `sessions`, sent as `HttpOnly; Secure; SameSite=Lax; Path=/`, 30-day rolling TTL.
+   - **6-digit numeric OTP** (`crypto.randomInt(0, 1_000_000)`), **10-minute TTL**, single-use (`consumed_at`), max **5 verification attempts** per challenge, and a 60-second resend cooldown.
+   - Stored as `HMAC-SHA256(OTP_SECRET, "otp:" + purpose + ":" + normalizedEmail + ":" + code)` (never plaintext); purpose binding prevents cross-purpose replay.
+   - **Anti-enumeration**: `/api/auth/otp/request` returns the same `200 { status: "sent", cooldownSeconds, expiresInSeconds }` shape whether the account exists or not.
+   - **Rate limiting** via `rate_limits` table: per-email 5 requests/hour plus the 60-second challenge cooldown; per-IP 20 requests/hour and 30 verification attempts per 15 minutes → `429` with retry information.
+   - **Session cookie**: random 256-bit token; only `HMAC-SHA256(SESSION_SECRET, "token:session:" + token)` is stored in `sessions.token_hash`, sent as `HttpOnly; Secure; SameSite=Lax; Path=/`, 30-day rolling TTL.
    - **Optional Phase 2**: Google OAuth (open-source `arctic`) linked by verified email.
 
 2. **Participants — Zero-Account Capability Invite Links** (**[DECISION]**):
-   - Each participant gets a unique 256-bit random URL token (`/i/<token>`). Only its `SHA-256` hash is stored in `participants.invite_token_hash`.
+   - Each participant gets a unique 256-bit random URL token (`/i/<token>`). Only `HMAC-SHA256(INVITE_TOKEN_SECRET, "token:invite:" + token)` is stored in `participants.invite_token_hash`; raw tokens are revealed once and never logged.
+   - Open join tokens use the same domain-separated scheme with the `open_join` domain and `INVITE_TOKEN_SECRET`.
    - Token grants **strictly scoped access** to: group basics, own reveal result (once drawn), own wish list CRUD, and anonymous reservation on assigned recipient's wish list.
    - Organiser can **rotate** any leaked invite token (`/rotate-token`) without affecting other participants.
    - **Privacy wall**: Even the **organiser** cannot call `/api/invite/:token/reveal` for another participant, and **no** organiser endpoint returns `assignments` rows!
@@ -386,7 +393,7 @@ $$\forall u \in V:\quad \pi(u) \neq u \quad\text{and}\quad (u, \pi(u)) \notin E_
 ### Defense-in-Depth Checklist
 - **CSRF protection**: `SameSite=Lax` cookies + strict `Origin`/`Host` verification helper on all mutating `/api/*` routes.
 - **No PII in third-party pixels**: Zero ad trackers/Facebook/Pinterest pixels (explicit improvement over **[DN-VERIFIED]** finding in `research/05`).
-- **No embedded API keys**: All secrets live strictly in server environment variables (`DATABASE_URL`, `SESSION_SECRET`, `OTP_SECRET`, `RESEND_API_KEY`).
+- **No embedded API keys**: All secrets live strictly in server environment variables (`DATABASE_URL`, `SESSION_SECRET`, `OTP_SECRET`, `INVITE_TOKEN_SECRET`, `RESEND_API_KEY`).
 - **XSS / URL injection**: React escaping + strict URL scheme check (`http:` / `https:` only) on wish-list item links + CSP headers.
 - **Wishlist reservation privacy**: Owner endpoint explicitly projects columns without `gift_reservations`.
 - **Clean draft handling**: Wizard draft in `sessionStorage` cleared immediately on successful `POST /api/groups` or sign-out.
@@ -430,10 +437,13 @@ flowchart LR
 
 ---
 
-## 10. Open Decisions for User Review
-Before writing any code, please confirm:
-1. **Stack confirmation**: Approve **Next.js (App Router, TS) + Tailwind/shadcn + Drizzle + PostgreSQL (Neon) + Resend + Vercel**?
-2. **OTP format**: Confirm **6-digit OTP** (stronger default) vs. Drawnames' 5-digit OTP?
-3. **Organiser match visibility**: Confirm strict privacy (**organiser can never see other people's secret assignments**, only who has opened their reveal)?
-4. **Exclusion mode default**: Mutual by default (easier UX for couples/families) with a toggle for one-way exclusions?
-5. **Email setup for dev/prod**: Start with **Mailpit/console logger** locally + **Resend** interface ready for production?
+## 10. Resolved Decisions (M1 Reconciliation)
+
+1. **Stack**: Approved — **Next.js App Router, TS, Tailwind/shadcn, Drizzle + PostgreSQL (Neon), Resend, Vercel**.
+2. **OTP format**: Resolved — **6-digit numeric OTP**, 10-minute TTL, single-use verification, purpose binding.
+3. **Organiser match visibility**: Resolved — strict privacy; organisers can never see other participants' secret assignments.
+4. **Exclusion mode default**: Resolved — `mutual` default with optional `one_way`; `participantIds` + canonical `{ giverId, excludedId, direction }` contract; `previous_draw` unsupported; `wishlist_only` does not enter draw/exclusion workflows.
+5. **Email setup**: Resolved — Mailpit/console provider locally, Resend interface for production.
+6. **Shared validation limits**: Resolved for M1 — names 1–32 chars, group names 1–64 chars, group budget cap ₹50,000, 11 researched occasion presets, real calendar dates, non-empty 2,048-char invitation messages, case-insensitive duplicate participant-name rejection.
+
+Remaining implementation decisions for M2+ (participant/exclusion persistence, invite-link lifecycle, dashboard operations, reveal/wishlist scopes) are tracked as future milestones and are not blocking M1.
