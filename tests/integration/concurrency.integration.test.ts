@@ -61,7 +61,7 @@ describe('PostgreSQL transactions & concurrency verification', () => {
     return { db, organiser, group: completed.group, ids, tokens };
   }
 
-  it('serializes concurrent draw requests via FOR UPDATE so exactly one succeeds and the second sees already_drawn', async () => {
+  it('serializes concurrent draw requests via FOR UPDATE so exactly one succeeds and the second sees group_already_drawn', async () => {
     const { db, organiser, group } = await seedGroup(4);
     const drawStore = createDrizzleGroupDrawStore(db);
 
@@ -71,7 +71,7 @@ describe('PostgreSQL transactions & concurrency verification', () => {
     ]);
 
     const statuses = [r1.status, r2.status].sort();
-    expect(statuses).toEqual(['already_drawn', 'drawn']);
+    expect(statuses).toEqual(['drawn', 'group_already_drawn']);
 
     const assignmentRows = await db
       .select()
