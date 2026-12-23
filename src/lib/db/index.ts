@@ -14,6 +14,7 @@ function getPool(): Pool {
       connectionString,
       max: process.env.NODE_ENV === 'production' ? 5 : 10,
       idleTimeoutMillis: 30_000,
+      connectionTimeoutMillis: 10_000,
     });
   }
   return globalForDb.pgPool;
@@ -27,4 +28,12 @@ export async function pingDb(): Promise<boolean> {
   const pool = getPool();
   await pool.query('SELECT 1');
   return true;
+}
+
+export async function closeDbPool(): Promise<void> {
+  if (globalForDb.pgPool) {
+    const pool = globalForDb.pgPool;
+    globalForDb.pgPool = undefined;
+    await pool.end();
+  }
 }

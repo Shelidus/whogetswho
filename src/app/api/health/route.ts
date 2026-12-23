@@ -20,6 +20,9 @@ export async function GET() {
       db: dbStatus,
       timestamp: new Date().toISOString(),
     },
-    { status: dbStatus === 'error' ? 503 : 200 },
+    {
+      status: dbStatus === 'error' ? 503 : 200,
+      headers: { 'Cache-Control': 'private, no-store' },
+    },
   );
 }
