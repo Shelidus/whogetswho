@@ -8,7 +8,9 @@ import {
   findDuplicateParticipantNames,
   getParticipantNameKey,
   groupCreateSchema,
+  groupDrawSchema,
   groupNameSchema,
+  groupRedrawSchema,
   groupUpdateSchema,
   invitationMessageSchema,
   managedGroupCreateSchema,
@@ -382,6 +384,31 @@ describe('shared validation contract reconciliation', () => {
         excludeMode: 'none',
       }).success,
     ).toBe(true);
+  });
+
+  it('enforces strict draw and redraw request bodies with explicit redraw confirmation', () => {
+    expect(groupDrawSchema.safeParse({}).success).toBe(true);
+    expect(groupDrawSchema.safeParse({ notifyParticipants: true }).success).toBe(false);
+    expect(groupDrawSchema.safeParse({ notifyParticipants: false }).success).toBe(false);
+    expect(groupDrawSchema.safeParse({ unexpected: true }).success).toBe(false);
+    expect(groupDrawSchema.safeParse([]).success).toBe(false);
+    expect(groupDrawSchema.safeParse(null).success).toBe(false);
+
+    expect(groupRedrawSchema.safeParse({ confirmReset: true }).success).toBe(true);
+    expect(groupRedrawSchema.safeParse({}).success).toBe(false);
+    expect(groupRedrawSchema.safeParse({ confirmReset: false }).success).toBe(false);
+    expect(groupRedrawSchema.safeParse({ confirmReset: 'true' }).success).toBe(false);
+    expect(
+      groupRedrawSchema.safeParse({ confirmReset: true, notifyParticipants: true }).success,
+    ).toBe(false);
+    expect(groupRedrawSchema.safeParse({ confirmReset: true, extra: true }).success).toBe(false);
+    expect(groupRedrawSchema.safeParse([]).success).toBe(false);
+
+    const missingConfirmation = groupRedrawSchema.safeParse({});
+    expect(missingConfirmation.success).toBe(false);
+    if (!missingConfirmation.success) {
+      expect(zodFieldErrors(missingConfirmation.error).confirmReset).toBeDefined();
+    }
   });
 });
 

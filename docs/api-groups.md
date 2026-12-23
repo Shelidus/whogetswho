@@ -1,10 +1,10 @@
 # Group & Participant Management API
 
-**Status (Phase 5C M4):** The metadata-only group routes, organiser participant-management and invitation-token rotation routes, stateless public exclusion feasibility validation, organiser exclusion replacement/feasibility routes, and atomic wizard completion (`POST /api/groups/complete`) are implemented. The existing metadata-only `POST /api/groups` route keeps its contract and response shape unchanged. Draw/redraw, invite/join, reveal, wishlist, and send-invite routes described in `docs/architecture.md` are **proposed** for later Phase 5C/5D milestones and are not implemented. M1/M2/M3/M4 made no database schema changes, migrations, auth/OTP implementation changes, or matching-engine changes.
+**Status (Phase 5C M5):** The metadata-only group routes, organiser participant-management and invitation-token rotation routes, stateless public exclusion feasibility validation, organiser exclusion replacement/feasibility routes, atomic wizard completion (`POST /api/groups/complete`), and organiser draw/redraw routes (`POST /api/groups/{groupId}/draw` and `POST /api/groups/{groupId}/redraw`) are implemented. The existing metadata-only `POST /api/groups` route keeps its contract and response shape unchanged. Invite/join, reveal, wishlist, and send-invite routes described in `docs/architecture.md` remain **proposed** for later Phase 5C/5D milestones and are not implemented. M1–M4 made no database schema changes or migrations; M5 adds the additive `groups.draw_round` migration `drizzle/0003_add_group_draw_round.sql`. No auth/OTP implementation or matching-engine changes were made, and draw/redraw send no emails or participant notifications.
 
-**Verification boundary:** M2/M3/M4 unit tests use handler/service/store fakes plus fake transaction wrappers, including fakes that throw before any read/write or inside the transaction callback. They cover handler contracts, validation, projections, token hashing, feasibility checks, canonical rule persistence calls, compatibility cleanup calls, completion transaction orchestration, and transaction-wrapper entry/failure propagation only. Live PostgreSQL query execution, rollback after a partial write, group-row `FOR UPDATE` locking under concurrency, uniqueness constraints, and schema constraints remain unverified in this workspace; migrations have not been applied. Browser E2E for the wizard completion flow is also unverified.
+**Verification boundary:** M2/M3/M4/M5 unit tests use handler/service/store fakes plus fake transaction wrappers, including fakes that throw before any read/write or inside the transaction callback. They cover handler contracts, validation, projections, token hashing, feasibility checks, canonical rule persistence calls, compatibility cleanup calls, completion transaction orchestration, draw/redraw transaction orchestration, privacy of assignment data, and transaction-wrapper entry/failure propagation only. Live PostgreSQL query execution, migration application, rollback after a partial write, group-row `FOR UPDATE` locking under concurrency, uniqueness constraints, and schema constraints remain unverified in this workspace; migrations have not been applied. Browser E2E for the wizard completion flow and draw/redraw flows is also unverified.
 
-All organiser endpoints require the existing `ss_session` cookie. The public exclusion-validation endpoint deliberately requires no session. All mutating requests pass the shared Origin/Referer and Fetch Metadata policy. Errors use `{ error: { code, message, fieldErrors? } }` except successful feasibility bodies and the direct `422` feasibility body documented below; internal database details, emails, token material, cross-group membership, and assignment data are not returned.
+All organiser endpoints require the existing `ss_session` cookie. The public exclusion-validation endpoint deliberately requires no session. All mutating requests pass the shared Origin/Referer and Fetch Metadata policy. Errors use `{ error: { code, message, fieldErrors? } }` except successful feasibility bodies and the direct `422` feasibility body documented below; internal database details, emails, token material, cross-group membership, assignment mappings, giver/receiver pairs, and assignment IDs are not returned.
 
 ## Canonical shared contracts
 
@@ -24,6 +24,8 @@ These rules live in `src/lib/validation/schemas.ts` and are shared with the crea
 | `excludeMode` | `none` or `manual`; defaults to `none`. `previous_draw` is retained only in the database enum and is rejected by API/domain schemas. `wishlist_only` groups must use `none` |
 | Exclusion rules | Canonical `{ giverId, excludedId, direction }` with `direction: "mutual" \| "one_way"` (default `mutual`); `participantIds` identifies the active drawing set on the validation endpoint. Request bodies are strict; at most 5,000 rules are accepted per request and raw JSON bodies are capped at 1 MiB |
 | Group exclusion mode update | `PUT /exclusions` accepts only `none` or `manual`; `none` requires an empty `rules` array, while `manual` accepts an empty or non-empty array |
+| Draw request | Strict empty JSON object `{}`; unknown fields including `notifyParticipants` are rejected |
+| Redraw request | Strict JSON object `{ confirmReset: true }`; `confirmReset` must be the literal boolean `true`, and unknown fields including `notifyParticipants` are rejected |
 
 ### Exclusion mapping contract
 
@@ -197,6 +199,61 @@ Responses include `Cache-Control: private, no-store`:
 
 **M3 verification boundary:** Handler tests use an in-memory exclusion store and fake rate-limit store; store/compatibility tests use fake Drizzle transaction/query builders. They verify transaction entry, `FOR UPDATE` request, statement order, rule expansion/chunking, canonical responses, compatibility cleanup statements, failure propagation, and assignment-solver isolation. They do **not** prove live PostgreSQL rollback after partial writes, actual row-lock blocking/concurrency, migration/schema enforcement, or rate-limit behavior under a real database.
 
+## Draw a group
+
+`POST /api/groups/{groupId}/draw` — **Existing (M5)**
+
+Requires the authenticated `ss_session` cookie and same-origin/CSRF protection. The group ID must be a UUID; unknown or other-organiser groups return `404 GROUP_NOT_FOUND`. The request body is a strict JSON object with a 1 KiB streaming cap and **no fields** (`{}`); malformed JSON returns `400 INVALID_JSON`, and unknown fields (including `notifyParticipants`) or non-object payloads return `400 VALIDATION_ERROR`. Every response includes `Cache-Control: private, no-store`.
+
+Lifecycle and validation:
+
+- Only owned `draw` groups in `draft` or `open` status can be drawn. `wishlist_only` groups return `400 GROUP_INVALID_SETTINGS`; an already `drawn` group returns `409 GROUP_ALREADY_DRAWN` (use redraw with explicit confirmation); `archived` groups return `409 GROUP_NOT_EDITABLE`.
+- Active drawers are the group participants with `participatesInDraw = true`, loaded deterministically by `createdAt` then `id`. All persisted exclusion rows for the group are read as directed `one_way` input (reciprocal mutual rows persist as two directed rows). Existing `previous_draw` rows are preserved and treated the same way for the draw input. Exclusions referencing inactive participants are ignored for matching.
+- The pure `checkFeasibility()` helper runs on the active drawer set and directed exclusions **before** `generateAssignments()` or any write. If infeasible (for example fewer than 3 active drawers or an impossible exclusion graph), the endpoint returns the direct `422 { feasible: false, reason, code?, bottleneck? }` body with no assignment generation and no persistence changes.
+
+Persistence is atomic in one Drizzle transaction:
+
+- Lock the owned group row with `FOR UPDATE` before reading the roster or exclusions or writing anything.
+- Validate lifecycle/type, load active drawers and persisted exclusions, run pure `checkFeasibility()`, then run `generateAssignments()` and defensively assert a complete bijection over the active set.
+- Insert current-round assignment rows with `draw_round = 1`, then update `groups` with `status = 'drawn'`, `drawnAt`, `drawRound = 1`, and `updatedAt` in the same transaction.
+- No emails or participant notifications are sent. `GroupRecord` and the existing group/list/detail projections are unchanged (no `drawRound` field is added to them).
+
+Success: `200` with exactly:
+
+```json
+{ "status": "drawn", "drawnAt": "2026-12-23T12:00:00.000Z", "count": 4 }
+```
+
+The response never includes assignment rows, assignment IDs, giver/receiver pairs, derived mappings, or participant IDs. Errors are `400 INVALID_GROUP_ID`/`INVALID_JSON`/`VALIDATION_ERROR`, `401 UNAUTHENTICATED`, `403 FORBIDDEN_ORIGIN`, `404 GROUP_NOT_FOUND`, `409 GROUP_ALREADY_DRAWN`/`GROUP_NOT_EDITABLE`, direct `422` feasibility body, and generic `500 INTERNAL_ERROR` without database, matching-engine, or assignment details.
+
+## Redraw a group
+
+`POST /api/groups/{groupId}/redraw` — **Existing (M5)**
+
+Requires the authenticated `ss_session` cookie and same-origin/CSRF protection. The group ID must be a UUID; unknown or other-organiser groups return `404 GROUP_NOT_FOUND`. The body must be the strict JSON object `{ "confirmReset": true }` with a 1 KiB streaming cap; missing/false/non-boolean `confirmReset` and unknown fields (including `notifyParticipants`) return `400 VALIDATION_ERROR`, and malformed JSON returns `400 INVALID_JSON`. Every response includes `Cache-Control: private, no-store`.
+
+Lifecycle and validation:
+
+- Only owned `drawn` `draw` groups can be redrawn. `wishlist_only` groups return `400 GROUP_INVALID_SETTINGS`; `draft` or `open` groups return `409 GROUP_NOT_DRAWN`; `archived` groups return `409 GROUP_NOT_EDITABLE`.
+- Active drawers and persisted exclusions are loaded under the same owned-group-row `FOR UPDATE` lock as draw, with all persisted exclusion rows treated as directed `one_way` input and existing `previous_draw` rows preserved.
+- Pure `checkFeasibility()` runs before `generateAssignments()` or any write. If infeasible, the endpoint returns the direct `422 { feasible: false, reason, code?, bottleneck? }` body and leaves the old assignments, group reveal metadata, and participant reveal state untouched.
+
+Persistence is atomic in one Drizzle transaction:
+
+- Lock the owned group row with `FOR UPDATE`, validate lifecycle/type, load active drawers and persisted exclusions, run pure `checkFeasibility()`, then run `generateAssignments()` and defensively assert a complete bijection.
+- Delete all existing assignment rows for the group, insert the new assignment rows with `draw_round = group.draw_round + 1`, update `groups` (`status = 'drawn'`, refreshed `drawnAt`/`updatedAt`, incremented `drawRound`), and clear `participants.revealedAt` to `null` for the group. `participants.inviteStatus` is unchanged.
+- No emails or participant notifications are sent.
+
+Success: `200` with exactly:
+
+```json
+{ "status": "drawn", "drawRound": 2 }
+```
+
+The response never includes assignment rows, assignment IDs, giver/receiver pairs, derived mappings, or participant IDs. Errors are `400 INVALID_GROUP_ID`/`INVALID_JSON`/`VALIDATION_ERROR`/`GROUP_INVALID_SETTINGS`, `401 UNAUTHENTICATED`, `403 FORBIDDEN_ORIGIN`, `404 GROUP_NOT_FOUND`, `409 GROUP_NOT_DRAWN`/`GROUP_NOT_EDITABLE`, direct `422` feasibility body, and generic `500 INTERNAL_ERROR` without database, matching-engine, or assignment details.
+
+**Schema and M5 verification boundary:** The additive migration `drizzle/0003_add_group_draw_round.sql` adds `groups.draw_round` as `INTEGER NOT NULL DEFAULT 1` with `CHECK (draw_round >= 1)` named `groups_draw_round_positive`; `assignments` remains current-round-only. Handler tests use an in-memory draw store; store tests use fake Drizzle transaction/query stubs and a mocked assignment generator to verify locking order, feasibility-before-generation/write behavior, directed `one_way` exclusion mapping, atomic statement order, reveal reset, privacy, and error propagation only. They do **not** prove applied migration behavior, live PostgreSQL rollback after partial writes, real `FOR UPDATE` contention/concurrency, or browser E2E behavior.
+
 ## Archive group
 
 `POST /api/groups/{groupId}/archive` — **Existing**
@@ -211,7 +268,7 @@ All participant endpoints are organiser-only and group-scoped. Unknown groups an
 
 ### Lifecycle rules
 
-- Roster create/update/delete are allowed only while the group status is `draft` or `open`. Drawn and archived groups are read-only for roster changes and return `409 GROUP_NOT_EDITABLE`; redraw confirmation belongs to the later draw/redraw milestone.
+- Roster create/update/delete are allowed only while the group status is `draft` or `open`. Drawn and archived groups are read-only for roster changes and return `409 GROUP_NOT_EDITABLE`; explicit redraw confirmation can replace assignments for a drawn group, but roster changes remain blocked while it is drawn.
 - Listing participants is read-only and allowed for any owned group status, including drawn and archived.
 - Invitation-token rotation is allowed for any non-archived group (`draft`, `open`, or `drawn`), so a leaked invite link can be invalidated without changing assignments. Archived groups return `409 GROUP_NOT_EDITABLE`.
 - Participants created through the API are always non-organiser records; `isOrganiser` is not accepted in create or update input. The organiser participant, when present, may be listed, updated (including opting out with `participatesInDraw: false`), and have its token rotated, but cannot be deleted.
@@ -293,15 +350,15 @@ M2 unit tests exercise the HTTP handlers and service with a fake participant sto
 
 | Status | Meaning |
 |---|---|
-| `400` | Invalid JSON/UUID, malformed pagination, immutable field, invalid type/settings combination, invalid/duplicate/inactive exclusion rule, `none` with non-empty rules, duplicate participant name, participant cap reached, or Zod validation failure |
+| `400` | Invalid JSON/UUID, malformed pagination, immutable field, invalid type/settings combination (`GROUP_INVALID_SETTINGS`), invalid/duplicate/inactive exclusion rule, `none` with non-empty rules, duplicate participant name, participant cap reached, or Zod validation failure including draw/redraw strict body checks |
 | `401` | Missing/invalid session |
 | `403` | Cross-origin mutation rejected |
 | `404` | Group/participant missing, or group/participant not owned by the authenticated organiser (generic codes: `GROUP_NOT_FOUND`, `PARTICIPANT_NOT_FOUND`) |
-| `409` | Group lifecycle state disallows the operation, or a protected/assigned participant cannot be removed (`GROUP_NOT_EDITABLE`, `PARTICIPANT_ORGANISER_PROTECTED`, `PARTICIPANT_HAS_ASSIGNMENTS`) |
-| `422` | Exclusion/draw combination is infeasible; body is `{ feasible: false, reason, code?, bottleneck? }` and no persistence changes or token generation occur |
+| `409` | Group lifecycle state disallows the operation, or a protected/assigned participant cannot be removed (`GROUP_NOT_EDITABLE`, `GROUP_ALREADY_DRAWN`, `GROUP_NOT_DRAWN`, `PARTICIPANT_ORGANISER_PROTECTED`, `PARTICIPANT_HAS_ASSIGNMENTS`) |
+| `422` | Exclusion/draw combination is infeasible; body is `{ feasible: false, reason, code?, bottleneck? }` and no persistence changes or token generation occur; for draw/redraw, `generateAssignments()` is not called and old assignments/reveal state remain untouched on failure |
 | `429` | Public exclusion-validation rate limit exceeded (`RATE_LIMITED`, with `Retry-After`) |
-| `500` | Generic internal failure; database details, emails, token material, and assignment data are not exposed |
+| `500` | Generic internal failure; database details, emails, token material, assignment data, and assignment mappings are not exposed |
 
 ## Not included in this API phase
 
-Atomic wizard completion returns one-time invitation URLs but sends no emails. Participant invitation email delivery (`send-invite`), join links, draw/redraw, reveals, wish lists, and dashboard/group UI remain **proposed** contracts in `docs/architecture.md` and are not implemented. The generated schema migrations were not applied; live PostgreSQL integration and browser E2E testing remain pending until configured infrastructure is available.
+Atomic wizard completion returns one-time invitation URLs but sends no emails. Draw/redraw are implemented for M5 but send no emails or participant notifications. Participant invitation email delivery (`send-invite`), join links, reveals, wish lists, and dashboard/group UI remain **proposed** contracts in `docs/architecture.md` and are not implemented. The generated schema migrations (including M5 `drizzle/0003_add_group_draw_round.sql`) were not applied; live PostgreSQL integration and browser E2E testing remain pending until configured infrastructure is available.

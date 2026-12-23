@@ -93,12 +93,14 @@ export const groups = pgTable(
     openJoinTokenHash: text('open_join_token_hash').unique(),
     parentGroupId: uuid('parent_group_id'),
     drawnAt: timestamp('drawn_at', { withTimezone: true }),
+    drawRound: integer('draw_round').default(1).notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (t) => [
     check('groups_budget_positive', sql`${t.budgetMinor} IS NULL OR ${t.budgetMinor} >= 0`),
     check('groups_message_length', sql`${t.message} IS NULL OR char_length(${t.message}) <= 2048`),
+    check('groups_draw_round_positive', sql`${t.drawRound} >= 1`),
   ],
 );
 

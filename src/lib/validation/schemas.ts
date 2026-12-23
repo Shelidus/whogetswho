@@ -649,6 +649,17 @@ export const groupCompletionSchema = z
 export type GroupCompletionInput = z.infer<typeof groupCompletionSchema>;
 
 // ---------------------------------------------------------------------------
+// Draw & Redraw Schemas
+// ---------------------------------------------------------------------------
+export const groupDrawSchema = z.object({}).strict();
+
+export const groupRedrawSchema = z
+  .object({
+    confirmReset: z.literal(true, { error: 'Please confirm the redraw reset.' }),
+  })
+  .strict();
+
+// ---------------------------------------------------------------------------
 // Wishlist Item Schema
 // ---------------------------------------------------------------------------
 export const wishlistItemInputSchema = z.object({
