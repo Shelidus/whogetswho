@@ -19,7 +19,10 @@ function assertTokenSecret(secret: string): void {
 }
 
 function buildInviteUrl(appOrigin: string, token: string): string {
-  return new URL(`/i/${encodeURIComponent(token)}`, appOrigin).toString();
+  // Fragment URLs keep raw invite tokens out of server request paths and logs.
+  const url = new URL('/i', appOrigin);
+  url.hash = encodeURIComponent(token);
+  return url.toString();
 }
 
 /**

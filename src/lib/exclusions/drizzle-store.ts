@@ -5,11 +5,16 @@ import { checkFeasibility } from '@/lib/matching/feasibility';
 import {
   canonicalizeExclusionRules,
   expandExclusionRules,
+  reconstructExclusionRules,
   validateExclusionRules,
   type ExclusionIssue,
   type ExclusionRule,
 } from '@/lib/validation/exclusions';
-import type { ExclusionStore, ReplaceExclusionsOutcome } from './types';
+import type {
+  ExclusionStore,
+  GetExclusionsOutcome,
+  ReplaceExclusionsOutcome,
+} from './types';
 
 const INSERT_CHUNK_SIZE = 1000;
 
@@ -42,6 +47,32 @@ function normalizeRules(rules: readonly ExclusionRule[]): ExclusionRule[] {
 
 export function createDrizzleExclusionStore(db = getDb()): ExclusionStore {
   return {
+    async getExclusions(groupId, organiserUserId): Promise<GetExclusionsOutcome> {
+      const groupRows = await db
+        .select({ excludeMode: groups.excludeMode })
+        .from(groups)
+        .where(and(eq(groups.id, groupId), eq(groups.organiserUserId, organiserUserId)))
+        .limit(1);
+      const group = groupRows[0];
+      if (!group) return { status: 'group_not_found' as const };
+
+      // GET mirrors the organiser-managed manual rules (the set replaced by
+      // PUT) and never reads assignments or participant emails.
+      const rows = await db
+        .select({
+          giverId: exclusions.giverId,
+          excludedReceiverId: exclusions.excludedReceiverId,
+        })
+        .from(exclusions)
+        .where(and(eq(exclusions.groupId, groupId), eq(exclusions.source, 'manual')))
+        .orderBy(asc(exclusions.giverId), asc(exclusions.excludedReceiverId));
+      return {
+        status: 'found' as const,
+        excludeMode: group.excludeMode,
+        rules: reconstructExclusionRules(rows),
+      };
+    },
+
     async replaceExclusions(groupId, organiserUserId, data): Promise<ReplaceExclusionsOutcome> {
       const normalizedRules = normalizeRules(data.rules);
       if (data.excludeMode === 'none' && normalizedRules.length > 0) {

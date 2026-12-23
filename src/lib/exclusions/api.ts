@@ -12,6 +12,7 @@ import {
 import {
   buildFeasibilityFailureBody,
   checkExclusionFeasibility,
+  getExclusions,
   replaceExclusions,
 } from './service';
 import {
@@ -115,16 +116,39 @@ function serviceErrorResponse(error: unknown) {
 }
 
 export function createExclusionApiHandlers(deps: ExclusionApiDependencies) {
-  async function requireUser(request: Request): Promise<SessionUser | Response> {
+  async function requireUser(
+    request: Request,
+    mutation = true,
+  ): Promise<SessionUser | Response> {
     const user = await deps.authenticate(request);
     if (!user) return errorResponse(401, 'UNAUTHENTICATED', 'Sign in is required.');
-    if (!isSameOriginRequest(request, deps.appOrigin)) {
+    if (mutation && !isSameOriginRequest(request, deps.appOrigin)) {
       return errorResponse(403, 'FORBIDDEN_ORIGIN', 'Cross-origin request rejected.');
     }
     return user;
   }
 
   return {
+    async get(request: Request, groupId: string) {
+      try {
+        const auth = await requireUser(request, false);
+        if (auth instanceof Response) return auth;
+
+        const parsedGroupId = uuidSchema.safeParse(groupId);
+        if (!parsedGroupId.success) {
+          return errorResponse(400, 'INVALID_GROUP_ID', 'Invalid group identifier.');
+        }
+
+        const result = await getExclusions(deps.store, parsedGroupId.data, auth.id);
+        return jsonResponse(
+          { excludeMode: result.excludeMode, rules: result.rules },
+          { status: 200 },
+        );
+      } catch (error) {
+        return serviceErrorResponse(error);
+      }
+    },
+
     async validate(request: Request) {
       try {
         if (!isSameOriginRequest(request, deps.appOrigin)) {

@@ -50,7 +50,7 @@ function getExpectedOrigin(request: Request, allowedOrigin?: string): string | n
 export function rejectCrossOrigin(): NextResponse {
   return NextResponse.json(
     { error: { code: 'FORBIDDEN_ORIGIN', message: 'Cross-origin request rejected.' } },
-    { status: 403 },
+    { status: 403, headers: { 'Cache-Control': 'private, no-store' } },
   );
 }
 

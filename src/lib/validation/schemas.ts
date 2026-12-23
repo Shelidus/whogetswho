@@ -267,6 +267,16 @@ export const invitationTokenParamSchema = z.object({
   token: capabilityTokenSchema,
 });
 
+/** Invitation tokens are accepted only in POST JSON bodies, never in paths/queries. */
+export const invitationTokenBodySchema = z
+  .object({
+    token: capabilityTokenSchema,
+  })
+  .strict();
+
+/** Strict empty body for rotate-then-send invitation delivery. */
+export const participantSendInviteSchema = z.object({}).strict();
+
 // ---------------------------------------------------------------------------
 // Exclusion & Group Schemas
 // ---------------------------------------------------------------------------

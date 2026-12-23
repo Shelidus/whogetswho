@@ -1,8 +1,8 @@
 # Group & Participant Management API
 
-**Status (Phase 5C M5):** The metadata-only group routes, organiser participant-management and invitation-token rotation routes, stateless public exclusion feasibility validation, organiser exclusion replacement/feasibility routes, atomic wizard completion (`POST /api/groups/complete`), and organiser draw/redraw routes (`POST /api/groups/{groupId}/draw` and `POST /api/groups/{groupId}/redraw`) are implemented. The existing metadata-only `POST /api/groups` route keeps its contract and response shape unchanged. Invite/join, reveal, wishlist, and send-invite routes described in `docs/architecture.md` remain **proposed** for later Phase 5C/5D milestones and are not implemented. M1–M4 made no database schema changes or migrations; M5 adds the additive `groups.draw_round` migration `drizzle/0003_add_group_draw_round.sql`. No auth/OTP implementation or matching-engine changes were made, and draw/redraw send no emails or participant notifications.
+**Status (Phase 5C M6):** Metadata-only group routes, organiser participant-management and invitation-token rotation routes, stateless public exclusion feasibility validation, organiser exclusion read/replacement/feasibility routes (`GET`/`PUT /api/groups/{groupId}/exclusions`), atomic wizard completion (`POST /api/groups/complete`), organiser draw/redraw routes (`POST /api/groups/{groupId}/draw` and `/redraw`), accountless invitation resolution/acceptance (`POST /api/invitation/resolve` and `/accept`), and optional rotate-then-send invitation email delivery (`POST /api/groups/{groupId}/participants/{participantId}/send-invite`) are implemented. The existing metadata-only `POST /api/groups` route keeps its contract and response shape unchanged. Open-join (`/api/join`), reveal, and wishlist routes described in `docs/architecture.md` remain **proposed/deferred** for later milestones. M5 added `drizzle/0003_add_group_draw_round.sql` and M6 added `drizzle/0004_add_invite_deliveries.sql` (`invite_deliveries` metadata-only table); neither migration has been applied to a live database.
 
-**Verification boundary:** M2/M3/M4/M5 unit tests use handler/service/store fakes plus fake transaction wrappers, including fakes that throw before any read/write or inside the transaction callback. They cover handler contracts, validation, projections, token hashing, feasibility checks, canonical rule persistence calls, compatibility cleanup calls, completion transaction orchestration, draw/redraw transaction orchestration, privacy of assignment data, and transaction-wrapper entry/failure propagation only. Live PostgreSQL query execution, migration application, rollback after a partial write, group-row `FOR UPDATE` locking under concurrency, uniqueness constraints, and schema constraints remain unverified in this workspace; migrations have not been applied. Browser E2E for the wizard completion flow and draw/redraw flows is also unverified.
+**Verification boundary:** M2–M6 unit tests (`357` tests across `33` files) use handler/service/store fakes plus fake transaction wrappers. `npm run typecheck`, `npm run lint`, and `npm run build` pass. Playwright E2E (`tests/e2e/m6-flows.spec.ts` + `tests/e2e/health.spec.ts` with `PLAYWRIGHT_BASE_URL=http://localhost:3000`) passed `10` tests, **skipped `2`**, and failed `0` across desktop and mobile Chromium; the `2` skipped tests are the authenticated `/dashboard` and `/groups/[id]` scenarios requiring `PLAYWRIGHT_TEST_SESSION_COOKIE` backed by a migrated PostgreSQL test database. Live PostgreSQL query execution, migration application, rollback after a partial write, row-lock concurrency, and real email delivery remain unverified.
 
 All organiser endpoints require the existing `ss_session` cookie. The public exclusion-validation endpoint deliberately requires no session. All mutating requests pass the shared Origin/Referer and Fetch Metadata policy. Errors use `{ error: { code, message, fieldErrors? } }` except successful feasibility bodies and the direct `422` feasibility body documented below; internal database details, emails, token material, cross-group membership, assignment mappings, giver/receiver pairs, and assignment IDs are not returned.
 
@@ -167,6 +167,12 @@ The same canonical limits apply. A `wishlist_only` group cannot be switched to `
 
 When `excludeMode` is changed to `none`, the update transaction locks the owned group row and deletes manual exclusion rows for that group after confirming the group is editable (`draft`/`open`), alongside the metadata update. Preserved `previous_draw` rows and metadata-only/manual-mode updates are untouched. Non-editable or inaccessible groups return the existing `409`/`404` and perform no cleanup.
 
+## Get group exclusions (organiser)
+
+`GET /api/groups/{groupId}/exclusions` — **Existing (M6)**
+
+Requires the authenticated `ss_session` cookie. Enforces group ownership (`groups.organiserUserId = auth.id`); missing or foreign groups return `404 GROUP_NOT_FOUND`, and invalid UUIDs return `400 INVALID_GROUP_ID`. Reads only `source = 'manual'` rows for the group and returns `200 { excludeMode, rules }` with canonical sorted rules and `Cache-Control: private, no-store`. Never exposes participant emails, tokens, or secret assignments.
+
 ## Replace group exclusions (organiser)
 
 `PUT /api/groups/{groupId}/exclusions` — **Existing**
@@ -294,9 +300,9 @@ Every endpoint that returns a participant uses this projection:
 ### Invitation-token semantics
 
 - Raw invitation tokens are 256-bit cryptographically random base64url values. Only `HMAC-SHA256(INVITE_TOKEN_SECRET, "token:invite:" + token)` is persisted in `participants.invite_token_hash`; raw tokens are never stored or logged.
-- Creation and rotation generate a new token using `src/lib/auth/tokens.ts` and return the raw token only inside the constructed `inviteUrl` (`<appOrigin>/i/<token>`), so the organiser can share it. `NEXT_PUBLIC_APP_URL` is validated as an `http`/`https` origin with no credentials, path, query, or fragment, and the URL is built with the standard `URL` API. Token hashes are never returned.
-- Rotation replaces the stored hash through a single transaction-backed update, intended to immediately invalidate the previous invitation URL while leaving other participants unaffected. PostgreSQL transaction/rollback behavior is implemented in the Drizzle store but not yet verified against a live database.
-- No email is sent and no `send-invite` route exists in M2; delivery remains a later proposed operation.
+- Creation, rotation, and email delivery generate a new token using `src/lib/auth/tokens.ts` and build a fragment URL `<appOrigin>/i#<token>` so raw tokens never appear in server request paths or access logs. Client code reads the fragment, strips it immediately, and submits the token only in `POST` JSON bodies. `NEXT_PUBLIC_APP_URL` is validated as an `http`/`https` origin with no credentials, path, query, or fragment. Token hashes are never returned.
+- Rotation replaces the stored hash through a single transaction-backed update, immediately invalidating the previous invitation URL while leaving other participants unaffected.
+- Optional email delivery (`POST /api/groups/{groupId}/participants/{participantId}/send-invite`) uses the rotate-then-send flow documented below.
 
 ### List participants
 
@@ -342,6 +348,33 @@ Returns `204` with an empty body and `Cache-Control: private, no-store`. Only al
 
 Auth and CSRF protected; request body is unused (clients may send `{}`). Generates a new token, replaces the stored hash through a transaction-backed update, and returns `200 { inviteUrl }` — no other fields. Once replaced, the previous invitation URL no longer verifies. Works for draft, open, and drawn groups, including the organiser participant; archived groups return `409 GROUP_NOT_EDITABLE`; missing/foreign participants return `404 PARTICIPANT_NOT_FOUND`.
 
+### Send invitation email (optional, M6)
+
+`POST /api/groups/{groupId}/participants/{participantId}/send-invite` — **Existing (M6)**
+
+Requires the authenticated `ss_session` cookie, same-origin/CSRF protection, and a strict empty JSON body (`{}`, 1 KiB cap). Rate-limited per user (`30` requests per 15-minute window).
+
+- **Rotate-then-send**: Locks the owned group row (`draft`, `open`, or `drawn`; `archived` returns `409 GROUP_NOT_EDITABLE`), verifies the participant belongs to the group and has an email (`409 PARTICIPANT_NO_EMAIL` if missing), commits a fresh `invite_token_hash` (immediately invalidating any previous link), and sends `/i#<token>` via `MailProvider`.
+- **Safety restrictions**: `ConsoleMailProvider` is forbidden when `NODE_ENV === "production"`. Never returns or logs raw tokens, invite URLs, email bodies, or recipient email addresses. Persists metadata-only audit rows in `invite_deliveries` (`drizzle/0004_add_invite_deliveries.sql`, generated not applied): `status` (`sent` | `failed`), `provider`, `provider_message_id`, `error_code`. On mail failure, returns `503 INVITE_DELIVERY_FAILED` with `{ linkReplaced: true }` and never auto-retries.
+
+## Participant invitation resolution & acceptance (M6)
+
+### Resolve invitation
+
+`POST /api/invitation/resolve` — **Existing (M6)**
+
+Public, same-origin/CSRF protected, rate-limited (`60` requests / 60s keyed by token HMAC hash), 2 KiB body cap, `Cache-Control: private, no-store`. Accepts `{ token }` extracted from `/i#<token>`. Returns `200 { group, participant: { name, inviteStatus }, canAccept }` or `404 INVITATION_NOT_FOUND`. Never reveals secret assignments or participant emails.
+
+### Accept invitation
+
+`POST /api/invitation/accept` — **Existing (M6)**
+
+Public (no account required), same-origin/CSRF protected, rate-limited (`30` requests / 15m keyed by token HMAC hash), 2 KiB body cap, `Cache-Control: private, no-store`. Accepts `{ token }` and optionally reads `ss_session`.
+
+- Idempotent: locks the participant row, transitions `pending` → `joined`, and preserves `joined` or `opened_reveal`.
+- If the caller happens to have a valid `ss_session` whose normalized email matches the stored participant email and `userId` is `null`, links `userId` automatically.
+- Never reveals secret assignments and never modifies `revealedAt`.
+
 ### Verification boundary
 
 M2 unit tests exercise the HTTP handlers and service with a fake participant store, plus a fake transaction wrapper whose first read throws. They verify handler/validation contracts, token hashing, and transaction-wrapper entry/failure propagation only. Live PostgreSQL queries, rollback after a mid-transaction write or constraint failure, group-row `FOR UPDATE` locking under concurrent mutations, and schema constraints remain unverified until migrations are applied and integration tests are run.
@@ -361,4 +394,4 @@ M2 unit tests exercise the HTTP handlers and service with a fake participant sto
 
 ## Not included in this API phase
 
-Atomic wizard completion returns one-time invitation URLs but sends no emails. Draw/redraw are implemented for M5 but send no emails or participant notifications. Participant invitation email delivery (`send-invite`), join links, reveals, wish lists, and dashboard/group UI remain **proposed** contracts in `docs/architecture.md` and are not implemented. The generated schema migrations (including M5 `drizzle/0003_add_group_draw_round.sql`) were not applied; live PostgreSQL integration and browser E2E testing remain pending until configured infrastructure is available.
+Open-join links (`/api/join`), private assignment reveal (`/api/invite/:token/reveal`), wish lists, and gift reservations remain **proposed/deferred** in `docs/architecture.md` and are not implemented. Generated schema migrations (`drizzle/0000`–`0004`, including `0003_add_group_draw_round.sql` and `0004_add_invite_deliveries.sql`) have **not** been applied; live PostgreSQL integration, real email delivery, and authenticated DB-session E2E scenarios remain pending.

@@ -4,7 +4,8 @@ import { sessions, users } from '@/lib/db/schema';
 import { generateCapabilityToken, hashCapabilityToken } from './crypto';
 
 export const SESSION_COOKIE_NAME = 'ss_session';
-export const SESSION_TTL_SECONDS = 30 * 24 * 60 * 60; // 30 days
+/** Fixed absolute 30-day session lifetime; sessions are not extended on use. */
+export const SESSION_TTL_SECONDS = 30 * 24 * 60 * 60;
 
 export interface SessionUser {
   id: string;
@@ -164,8 +165,15 @@ export function readCookieFromHeader(cookieHeader: string | null, name: string):
     const idx = part.indexOf('=');
     if (idx === -1) continue;
     const key = part.slice(0, idx).trim();
-    if (key === name) {
-      return decodeURIComponent(part.slice(idx + 1).trim());
+    if (key !== name) continue;
+    const rawValue = part.slice(idx + 1).trim();
+    if (!rawValue) return null;
+    try {
+      return decodeURIComponent(rawValue);
+    } catch {
+      // Malformed percent-encoding must behave like a missing/invalid cookie
+      // rather than throwing a URIError through auth routes.
+      return null;
     }
   }
   return null;

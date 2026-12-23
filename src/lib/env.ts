@@ -57,6 +57,22 @@ const envSchema = z.object({
 
 export type ServerEnv = z.infer<typeof envSchema>;
 
+/**
+ * Mail transport policy shared by environment validation and provider
+ * selection. The console adapter is a local convenience only; production and
+ * other externally visible deployments must use Mailpit or Resend.
+ */
+export function assertMailProviderPolicy(
+  config: Pick<ServerEnv, 'NODE_ENV' | 'EMAIL_PROVIDER' | 'RESEND_API_KEY'>,
+): void {
+  if (config.NODE_ENV === 'production' && config.EMAIL_PROVIDER === 'console') {
+    throw new Error('EMAIL_PROVIDER="console" is not allowed in production.');
+  }
+  if (config.EMAIL_PROVIDER === 'resend' && !config.RESEND_API_KEY) {
+    throw new Error('RESEND_API_KEY is required when EMAIL_PROVIDER="resend"');
+  }
+}
+
 let cachedEnv: ServerEnv | null = null;
 
 /**
@@ -71,9 +87,7 @@ export function getEnv(): ServerEnv {
     const details = parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ');
     throw new Error(`Invalid environment configuration: ${details}`);
   }
-  if (parsed.data.EMAIL_PROVIDER === 'resend' && !parsed.data.RESEND_API_KEY) {
-    throw new Error('RESEND_API_KEY is required when EMAIL_PROVIDER="resend"');
-  }
+  assertMailProviderPolicy(parsed.data);
   cachedEnv = parsed.data;
   return cachedEnv;
 }

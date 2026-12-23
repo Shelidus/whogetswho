@@ -28,8 +28,13 @@ function resolveAppOrigin(appOrigin: string): string {
   return appOriginSchema.parse(appOrigin);
 }
 
-function buildInviteUrl(appOrigin: string, token: string): string {
-  return new URL(`/i/${encodeURIComponent(token)}`, appOrigin).toString();
+export function buildInviteUrl(appOrigin: string, token: string): string {
+  // Invitation tokens live in the URL fragment so they are never sent to the
+  // server in path/query access logs. Client code reads the fragment and sends
+  // the token only in a POST JSON body.
+  const url = new URL('/i', appOrigin);
+  url.hash = encodeURIComponent(token);
+  return url.toString();
 }
 
 export async function listParticipants(

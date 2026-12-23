@@ -22,6 +22,7 @@ export const groupStatusEnum = pgEnum('group_status', ['draft', 'open', 'drawn',
 export const excludeModeEnum = pgEnum('exclude_mode', ['none', 'manual', 'previous_draw']);
 export const exclusionSourceEnum = pgEnum('exclusion_source', ['manual', 'previous_draw']);
 export const inviteStatusEnum = pgEnum('invite_status', ['pending', 'joined', 'opened_reveal']);
+export const inviteDeliveryStatusEnum = pgEnum('invite_delivery_status', ['sent', 'failed']);
 export const otpPurposeEnum = pgEnum('otp_purpose', ['signin', 'create_group']);
 export const otpDeliveryStatusEnum = pgEnum('otp_delivery_status', ['pending', 'sent', 'failed']);
 
@@ -122,6 +123,39 @@ export const participants = pgTable(
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (t) => [uniqueIndex('participants_group_id_id_unique').on(t.groupId, t.id)],
+);
+
+/**
+ * Metadata-only invitation delivery audit records.
+ * Privacy invariant: NEVER store raw tokens, invite URLs, email bodies, or
+ * recipient email addresses in this table.
+ */
+export const inviteDeliveries = pgTable(
+  'invite_deliveries',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    groupId: uuid('group_id')
+      .notNull()
+      .references(() => groups.id, { onDelete: 'cascade' }),
+    participantId: uuid('participant_id').notNull(),
+    status: inviteDeliveryStatusEnum('status').notNull(),
+    provider: text('provider').notNull(),
+    providerMessageId: text('provider_message_id'),
+    errorCode: text('error_code'),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    index('invite_deliveries_group_participant_created_idx').on(
+      t.groupId,
+      t.participantId,
+      t.createdAt,
+    ),
+    foreignKey({
+      columns: [t.groupId, t.participantId],
+      foreignColumns: [participants.groupId, participants.id],
+      name: 'invite_deliveries_participant_same_group_fk',
+    }).onDelete('cascade'),
+  ],
 );
 
 export const exclusions = pgTable(

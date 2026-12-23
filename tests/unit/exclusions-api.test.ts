@@ -7,6 +7,7 @@ import { checkFeasibility } from '@/lib/matching/feasibility';
 import {
   canonicalizeExclusionRules,
   expandExclusionRules,
+  reconstructExclusionRules,
   validateExclusionRules,
 } from '@/lib/validation/exclusions';
 import {
@@ -68,6 +69,21 @@ function createMemoryExclusionStore() {
   let replaceCalls = 0;
 
   const store: ExclusionStore = {
+    async getExclusions(groupId, organiserUserId) {
+      const group = groups.get(groupId);
+      if (!group || group.organiserUserId !== organiserUserId) {
+        return { status: 'group_not_found' };
+      }
+      const manualRows = (exclusions.get(groupId) ?? [])
+        .filter((row) => row.source === 'manual')
+        .map((row) => ({ giverId: row.giverId, excludedReceiverId: row.excludedReceiverId }));
+      return {
+        status: 'found',
+        excludeMode: group.excludeMode,
+        rules: reconstructExclusionRules(manualRows),
+      };
+    },
+
     async replaceExclusions(groupId, organiserUserId, data: ReplaceExclusionsData) {
       replaceCalls += 1;
       if (failure) {

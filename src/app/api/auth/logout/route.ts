@@ -15,7 +15,12 @@ export async function POST(request: Request) {
     return rejectCrossOrigin();
   }
 
-  const rawToken = readCookieFromHeader(request.headers.get('cookie'), SESSION_COOKIE_NAME);
+  let rawToken: string | null;
+  try {
+    rawToken = readCookieFromHeader(request.headers.get('cookie'), SESSION_COOKIE_NAME);
+  } catch {
+    rawToken = null;
+  }
   if (rawToken) {
     await revokeSessionToken(rawToken, {
       store: createDrizzleSessionStore(),
@@ -23,7 +28,10 @@ export async function POST(request: Request) {
     });
   }
 
-  const response = new NextResponse(null, { status: 204 });
+  const response = new NextResponse(null, {
+    status: 204,
+    headers: { 'Cache-Control': 'private, no-store' },
+  });
   response.cookies.set(buildExpiredSessionCookieOptions(env.NODE_ENV === 'production'));
   return response;
 }

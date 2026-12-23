@@ -1,4 +1,4 @@
-import { getEnv } from '@/lib/env';
+import { assertMailProviderPolicy, getEnv } from '@/lib/env';
 import { sendPlainSmtpEmail } from './smtp';
 
 export interface EmailMessage {
@@ -8,9 +8,11 @@ export interface EmailMessage {
   html: string;
 }
 
+export type MailProviderName = 'console' | 'mailpit' | 'resend';
+
 export interface SendEmailResult {
   id: string;
-  provider: 'console' | 'mailpit' | 'resend';
+  provider: MailProviderName;
 }
 
 export interface MailProvider {
@@ -19,16 +21,19 @@ export interface MailProvider {
 
 /**
  * Local development console adapter.
- * Security invariant: NEVER logs message body, OTP codes, session tokens, or invite URLs.
- * Use Mailpit (`EMAIL_PROVIDER="mailpit"`) to inspect local emails in a browser UI.
+ * Security invariant: NEVER logs message body, recipient, subject, OTP codes,
+ * session tokens, or invite URLs. Use Mailpit (`EMAIL_PROVIDER="mailpit"`) to
+ * inspect local emails in a browser UI. Forbidden in production.
  */
 export class ConsoleMailProvider implements MailProvider {
   async send(message: EmailMessage): Promise<SendEmailResult> {
+    void message;
     const id = `console-${Date.now()}`;
     console.info('[mail:console]', {
       id,
-      to: message.to,
-      subject: message.subject,
+      provider: 'console',
+      recipientRedacted: true,
+      subjectRedacted: true,
       bodyRedacted: true,
     });
     return { id, provider: 'console' };
@@ -90,17 +95,29 @@ export class ResendMailProvider implements MailProvider {
     });
 
     if (!res.ok) {
-      const body = await res.text().catch(() => '');
-      throw new Error(`Resend API error (${res.status}): ${body.slice(0, 200)}`);
+      // Never include provider response bodies: they can echo recipient
+      // addresses, message content, or request details.
+      void res.body?.cancel().catch(() => undefined);
+      throw new Error(`Resend API error (${res.status})`);
     }
 
-    const data = (await res.json()) as { id?: string };
-    return { id: data.id ?? `resend-${Date.now()}`, provider: 'resend' };
+    let data: { id?: string } | null = null;
+    try {
+      data = (await res.json()) as { id?: string };
+    } catch {
+      data = null;
+    }
+    const id = typeof data?.id === 'string' && data.id.length > 0 ? data.id : null;
+    if (!id) {
+      throw new Error('Resend API returned an invalid response.');
+    }
+    return { id, provider: 'resend' };
   }
 }
 
 export function getMailProvider(): MailProvider {
   const env = getEnv();
+  assertMailProviderPolicy(env);
   switch (env.EMAIL_PROVIDER) {
     case 'resend':
       return new ResendMailProvider({
@@ -114,7 +131,6 @@ export function getMailProvider(): MailProvider {
         from: env.EMAIL_FROM,
       });
     case 'console':
-    default:
       return new ConsoleMailProvider();
   }
 }

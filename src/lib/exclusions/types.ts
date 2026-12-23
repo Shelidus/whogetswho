@@ -3,9 +3,19 @@ import type {
   FeasibilityResult,
   MatchingErrorCode,
 } from '@/lib/matching/types';
+import type { GroupExcludeMode } from '@/lib/groups/types';
 import type { ExclusionRule } from '@/lib/validation/exclusions';
 
 export type ManagedExcludeMode = 'none' | 'manual';
+
+export interface ExclusionsSnapshot {
+  excludeMode: GroupExcludeMode;
+  rules: ExclusionRule[];
+}
+
+export type GetExclusionsOutcome =
+  | { status: 'found'; excludeMode: GroupExcludeMode; rules: ExclusionRule[] }
+  | { status: 'group_not_found' };
 
 export interface ReplaceExclusionsData {
   excludeMode: ManagedExcludeMode;
@@ -26,6 +36,7 @@ export type ReplaceExclusionsOutcome =
  * details or distinguish missing vs. foreign resources.
  */
 export interface ExclusionStore {
+  getExclusions(groupId: string, organiserUserId: string): Promise<GetExclusionsOutcome>;
   replaceExclusions(
     groupId: string,
     organiserUserId: string,

@@ -3,6 +3,7 @@ import type { FeasibilityResult } from '@/lib/matching/types';
 import type { ExclusionRule } from '@/lib/validation/exclusions';
 import {
   ExclusionServiceError,
+  type ExclusionsSnapshot,
   type FeasibilityFailureBody,
   type ExclusionStore,
   type ReplaceExclusionsData,
@@ -27,6 +28,18 @@ export function buildFeasibilityFailureBody(result: FeasibilityResult): Feasibil
     ...(result.code !== undefined ? { code: result.code } : {}),
     ...(result.bottleneck !== undefined ? { bottleneck: result.bottleneck } : {}),
   };
+}
+
+export async function getExclusions(
+  store: ExclusionStore,
+  groupId: string,
+  organiserUserId: string,
+): Promise<{ excludeMode: ExclusionsSnapshot['excludeMode']; rules: ExclusionRule[] }> {
+  const result = await store.getExclusions(groupId, organiserUserId);
+  if (result.status === 'group_not_found') {
+    throw new ExclusionServiceError('GROUP_NOT_FOUND', 'Group not found.');
+  }
+  return { excludeMode: result.excludeMode, rules: result.rules };
 }
 
 export async function replaceExclusions(

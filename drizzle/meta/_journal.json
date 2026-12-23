@@ -29,6 +29,13 @@
       "when": 1797991697911,
       "tag": "0003_add_group_draw_round",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797993838640,
+      "tag": "0004_add_invite_deliveries",
+      "breakpoints": true
     }
   ]
 }

@@ -1,4 +1,4 @@
-import { NextResponse } from 'next/server';
+import { authJsonResponse } from '@/lib/auth/http';
 import {
   createDrizzleSessionStore,
   getSessionFromToken,
@@ -8,9 +8,14 @@ import {
 import { getEnv } from '@/lib/env';
 
 export async function GET(request: Request) {
-  const rawToken = readCookieFromHeader(request.headers.get('cookie'), SESSION_COOKIE_NAME);
+  let rawToken: string | null;
+  try {
+    rawToken = readCookieFromHeader(request.headers.get('cookie'), SESSION_COOKIE_NAME);
+  } catch {
+    rawToken = null;
+  }
   if (!rawToken) {
-    return NextResponse.json({ user: null }, { status: 200 });
+    return authJsonResponse({ user: null }, { status: 200 });
   }
 
   const env = getEnv();
@@ -20,10 +25,10 @@ export async function GET(request: Request) {
   });
 
   if (!session) {
-    return NextResponse.json({ user: null }, { status: 200 });
+    return authJsonResponse({ user: null }, { status: 200 });
   }
 
-  return NextResponse.json(
+  return authJsonResponse(
     {
       user: {
         id: session.user.id,

@@ -184,9 +184,12 @@ function makeHandlers(
 }
 
 function inviteTokenFromUrl(inviteUrl: string): string {
-  const prefix = `${APP_ORIGIN}/i/`;
-  expect(inviteUrl.startsWith(prefix)).toBe(true);
-  return inviteUrl.slice(prefix.length);
+  const parsed = new URL(inviteUrl);
+  expect(parsed.origin).toBe(APP_ORIGIN);
+  expect(parsed.pathname).toBe('/i');
+  expect(parsed.search).toBe('');
+  expect(parsed.hash.length).toBeGreaterThan(1);
+  return decodeURIComponent(parsed.hash.slice(1));
 }
 
 describe('atomic group completion API', () => {

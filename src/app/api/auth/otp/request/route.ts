@@ -1,8 +1,9 @@
-import { NextResponse } from 'next/server';
 import { getClientIp, isSameOriginRequest, rejectCrossOrigin } from '@/lib/auth/csrf';
+import { authJsonResponse, MAX_AUTH_REQUEST_BYTES } from '@/lib/auth/http';
 import { createDrizzleOtpStore, requestEmailOtp } from '@/lib/auth/otp';
 import { createDrizzleRateLimitStore } from '@/lib/auth/rate-limit';
 import { getEnv } from '@/lib/env';
+import { readBoundedJsonBody } from '@/lib/http/read-bounded-json';
 import { getMailProvider } from '@/lib/mail/provider';
 import { otpRequestSchema, zodFieldErrors } from '@/lib/validation/schemas';
 
@@ -12,19 +13,29 @@ export async function POST(request: Request) {
     return rejectCrossOrigin();
   }
 
-  let body: unknown;
-  try {
-    body = await request.json();
-  } catch {
-    return NextResponse.json(
+  const bodyResult = await readBoundedJsonBody(request, MAX_AUTH_REQUEST_BYTES);
+  if (bodyResult.status === 'too_large') {
+    return authJsonResponse(
+      {
+        error: {
+          code: 'VALIDATION_ERROR',
+          message: 'Please enter a valid email address.',
+          fieldErrors: { _root: ['Request body must be no larger than 4 KiB.'] },
+        },
+      },
+      { status: 400 },
+    );
+  }
+  if (bodyResult.status === 'invalid') {
+    return authJsonResponse(
       { error: { code: 'INVALID_JSON', message: 'Request body must be valid JSON.' } },
       { status: 400 },
     );
   }
 
-  const parsed = otpRequestSchema.safeParse(body);
+  const parsed = otpRequestSchema.safeParse(bodyResult.value);
   if (!parsed.success) {
-    return NextResponse.json(
+    return authJsonResponse(
       {
         error: {
           code: 'VALIDATION_ERROR',
@@ -51,7 +62,7 @@ export async function POST(request: Request) {
   );
 
   if (result.status === 'cooldown') {
-    return NextResponse.json(
+    return authJsonResponse(
       {
         error: {
           code: 'OTP_COOLDOWN',
@@ -64,7 +75,7 @@ export async function POST(request: Request) {
   }
 
   if (result.status === 'rate_limited') {
-    return NextResponse.json(
+    return authJsonResponse(
       {
         error: {
           code: 'RATE_LIMITED',
@@ -77,7 +88,7 @@ export async function POST(request: Request) {
   }
 
   if (result.status === 'delivery_failed') {
-    return NextResponse.json(
+    return authJsonResponse(
       {
         error: {
           code: 'OTP_DELIVERY_FAILED',
@@ -89,7 +100,7 @@ export async function POST(request: Request) {
   }
 
   // Anti-enumeration: identical response shape regardless of whether user exists.
-  return NextResponse.json(
+  return authJsonResponse(
     {
       status: 'sent',
       cooldownSeconds: result.cooldownSeconds,

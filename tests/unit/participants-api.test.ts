@@ -291,8 +291,10 @@ function rotateUrl(groupId: string, participantId: string): string {
 function tokenFromInviteUrl(inviteUrl: string): string {
   const parsed = new URL(inviteUrl);
   expect(parsed.origin).toBe(APP_ORIGIN);
-  expect(parsed.pathname.startsWith('/i/')).toBe(true);
-  return decodeURIComponent(parsed.pathname.slice(3));
+  expect(parsed.pathname).toBe('/i');
+  expect(parsed.search).toBe('');
+  expect(parsed.hash.length).toBeGreaterThan(1);
+  return decodeURIComponent(parsed.hash.slice(1));
 }
 
 describe('participant management APIs', () => {
@@ -665,7 +667,7 @@ describe('participant management APIs', () => {
     );
     const body = await created.json();
     expect(created.status).toBe(201);
-    expect(body.inviteUrl).toMatch(/^https:\/\/planner\.example\.test\/i\/[A-Za-z0-9_-]{43}$/);
+    expect(body.inviteUrl).toMatch(/^https:\/\/planner\.example\.test\/i#[A-Za-z0-9_-]{43}$/);
 
     const invalidMemory = createMemoryParticipantStore();
     invalidMemory.addGroup(GROUP_A);
