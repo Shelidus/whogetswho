@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
+  buildGroupCompletionPayload,
   buildManagedGroupCreatePayload,
+  completeWizardGroup,
   createWizardGroupMetadata,
   requestWizardOtp,
   verifyWizardOtp,
@@ -15,8 +17,12 @@ import {
 import { readStepFromSearch, resolveInitialStep, withStepParam } from '@/lib/wizard/navigation';
 import {
   clearWizardDraft,
+  clearWizardDraftForCompletion,
+  getSessionStorageSafely,
   loadWizardDraft,
+  loadWizardDraftForHydration,
   saveWizardDraft,
+  WIZARD_COMPLETION_MARKER_KEY,
   type WizardStorageLike,
 } from '@/lib/wizard/persistence';
 import { selectEventOccasion, selectGroupName } from '@/lib/wizard/review';
@@ -261,6 +267,58 @@ describe('wizard navigation, validation, and draft persistence flow', () => {
     expect(parseWizardState(serializeWizardState(savedState))?.otpCode).toBe('');
   });
 
+  it('handles draft-clear failures after completion without claiming the draft was cleared', () => {
+    const state = completeDraftThroughStepSeven();
+    const clearedStorage = new MemoryStorage();
+    saveWizardDraft(clearedStorage, state);
+    expect(clearWizardDraftForCompletion(clearedStorage)).toBe('cleared');
+    expect(loadWizardDraft(clearedStorage)).toBeNull();
+
+    const resetStorage = new MemoryStorage();
+    saveWizardDraft(resetStorage, state);
+    resetStorage.throwOnRemove = true;
+    expect(clearWizardDraftForCompletion(resetStorage)).toBe('reset');
+    const blankDraft = loadWizardDraft(resetStorage);
+    expect(blankDraft?.groupName ?? '').toBe('');
+    expect(blankDraft?.participants ?? []).toEqual([]);
+    expect(blankDraft?.eventDate ?? null).toBeNull();
+
+    const blockedValues = new Map<string, string>([
+      [WIZARD_STORAGE_KEY, serializeWizardState(state)],
+    ]);
+    const blockedStorage: WizardStorageLike = {
+      getItem(key) {
+        return blockedValues.get(key) ?? null;
+      },
+      setItem(key, value) {
+        if (key === WIZARD_STORAGE_KEY) throw new Error('Draft write blocked');
+        blockedValues.set(key, value);
+      },
+      removeItem(key) {
+        if (key === WIZARD_STORAGE_KEY) throw new Error('Draft removal blocked');
+        blockedValues.delete(key);
+      },
+    };
+    expect(clearWizardDraftForCompletion(blockedStorage)).toBe('blocked');
+    expect(blockedValues.has(WIZARD_COMPLETION_MARKER_KEY)).toBe(true);
+    const hydration = loadWizardDraftForHydration(blockedStorage);
+    expect(hydration).toEqual({ restored: null, blockedByCompletion: true });
+    expect(loadWizardDraft(blockedStorage)?.groupName).toBe('Winter Team Exchange');
+
+    const failedStorage = new MemoryStorage();
+    saveWizardDraft(failedStorage, state);
+    failedStorage.throwOnRemove = true;
+    failedStorage.throwOnSet = true;
+    expect(clearWizardDraftForCompletion(failedStorage)).toBe('failed');
+    expect(clearWizardDraftForCompletion(null)).toBe('failed');
+
+    expect(loadWizardDraftForHydration(clearedStorage)).toEqual({
+      restored: null,
+      blockedByCompletion: false,
+    });
+    expect(getSessionStorageSafely()).toBeNull();
+  });
+
   it('drops stale exclusions when participants are edited in a later visit', () => {
     let state = completeDraftThroughStepSeven();
     expect(state.exclusions).toHaveLength(1);
@@ -450,6 +508,521 @@ describe('wizard API client contracts', () => {
     expect(body.participants).toBeUndefined();
     expect(body.exclusions).toBeUndefined();
     expect(body.title).toBe('Winter Team Exchange');
+  });
+
+  it('builds the strict atomic completion payload with named local participants only', () => {
+    let state = completeDraftThroughStepSeven();
+    state = applyWizardPatch(state, {
+      participants: state.participants.map((participant) =>
+        participant.id === 'participant-1'
+          ? { ...participant, email: '  Sam@Example.com ' }
+          : participant,
+      ),
+      otpCode: '123456',
+    });
+
+    const payload = buildGroupCompletionPayload(state);
+    expect(payload).toEqual({
+      type: 'draw',
+      title: 'Winter Team Exchange',
+      occasion: 'Secret Santa',
+      eventDate: '2026-12-25',
+      budgetMinor: 200_000,
+      currency: 'INR',
+      description: state.invitationMessage.trim(),
+      excludeMode: 'manual',
+      exclusionDirection: 'mutual',
+      participants: [
+        { clientId: 'organiser', name: 'Alex', participatesInDraw: true, isOrganiser: true },
+        {
+          clientId: 'participant-1',
+          name: 'Sam',
+          email: 'Sam@Example.com',
+          participatesInDraw: true,
+          isOrganiser: false,
+        },
+        {
+          clientId: 'participant-2',
+          name: 'Jordan',
+          participatesInDraw: true,
+          isOrganiser: false,
+        },
+        {
+          clientId: 'participant-3',
+          name: 'Taylor',
+          participatesInDraw: true,
+          isOrganiser: false,
+        },
+      ],
+      exclusions: [{ giverId: 'organiser', excludedId: 'participant-1', direction: 'mutual' }],
+    });
+    expect(Object.keys(payload).sort()).toEqual([
+      'budgetMinor',
+      'currency',
+      'description',
+      'eventDate',
+      'excludeMode',
+      'exclusionDirection',
+      'exclusions',
+      'occasion',
+      'participants',
+      'title',
+      'type',
+    ]);
+    expect(payload.participants).toHaveLength(4);
+    expect(payload.participants[0]).not.toHaveProperty('email');
+    for (const participant of payload.participants) {
+      expect(
+        Object.keys(participant).every((key) =>
+          ['clientId', 'name', 'email', 'participatesInDraw', 'isOrganiser'].includes(key),
+        ),
+      ).toBe(true);
+    }
+
+    const serialized = JSON.stringify(payload);
+    expect(serialized).not.toContain('123456');
+    expect(serialized).not.toContain('Organiser@Example.com');
+    for (const forbiddenKey of [
+      'organiserUserId',
+      'userId',
+      'inviteTokenHash',
+      'otpCode',
+      'drawnAt',
+      'assignments',
+      'status',
+    ]) {
+      expect(serialized).not.toContain(`"${forbiddenKey}"`);
+    }
+  });
+
+  it('never sends exclusions or an organiser email for wishlist-only drafts', () => {
+    const base = completeDraftThroughStepSeven();
+    const rawWishlistState: WizardState = {
+      ...base,
+      groupType: 'wishlist_only',
+      exclusionMode: 'manual',
+    };
+    const payload = buildGroupCompletionPayload(rawWishlistState);
+
+    expect(payload.type).toBe('wishlist_only');
+    expect(payload.excludeMode).toBe('none');
+    expect(payload.exclusions).toEqual([]);
+    expect(payload.participants).toHaveLength(4);
+    expect(payload.participants[0]).not.toHaveProperty('email');
+  });
+
+  it('submits atomic completion to POST /api/groups/complete and parses one-time invitation URLs', async () => {
+    const state = completeDraftThroughStepSeven();
+    const requests: CapturedRequest[] = [];
+    const completionResponse = {
+      group: {
+        id: 'f4b0b2c8-1d2f-4e1b-9a8b-0b5a7c3d2e11',
+        type: 'draw',
+        status: 'open',
+        title: 'Winter Team Exchange',
+        occasion: 'Secret Santa',
+        eventDate: '2026-12-25',
+        budgetMinor: 200_000,
+        currency: 'INR',
+        description: state.invitationMessage.trim(),
+        excludeMode: 'manual',
+        drawnAt: null,
+        createdAt: '2026-12-22T12:00:00.000Z',
+        updatedAt: '2026-12-22T12:00:00.000Z',
+      },
+      participants: ['organiser', 'participant-1', 'participant-2', 'participant-3'].map(
+        (clientId, index) => ({
+          id: `30000000-0000-4000-8000-00000000000${index + 1}`,
+          clientId,
+          name: ['Alex', 'Sam', 'Jordan', 'Taylor'][index],
+          participatesInDraw: true,
+          isOrganiser: index === 0,
+          inviteStatus: 'pending',
+          createdAt: '2026-12-22T12:00:00.000Z',
+          inviteUrl: `https://planner.example.test/i/one-time-token-${index + 1}`,
+        }),
+      ),
+      participantCount: 4,
+    };
+    const fetcher = makeFetcher(() => makeJsonResponse(completionResponse, 201), requests);
+
+    const result = await completeWizardGroup(state, { fetcher });
+
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.group.id).toBe('f4b0b2c8-1d2f-4e1b-9a8b-0b5a7c3d2e11');
+      expect(result.participantCount).toBe(4);
+      expect(result.participants.map((participant) => participant.inviteUrl)).toEqual(
+        completionResponse.participants.map((participant) => participant.inviteUrl),
+      );
+    }
+    expect(requests).toHaveLength(1);
+    expect(requests[0]?.url).toBe('/api/groups/complete');
+    expect(requests[0]?.init?.method).toBe('POST');
+    expect(requests[0]?.init?.credentials).toBe('same-origin');
+    expect(requests[0]?.init?.cache).toBe('no-store');
+    expect(parseBody(requests[0]?.init)).toEqual(buildGroupCompletionPayload(state));
+    const body = parseBody(requests[0]?.init) as Record<string, unknown>;
+    expect(body.otpCode).toBeUndefined();
+    expect(body.organiserEmail).toBeUndefined();
+    expect(body.organiserUserId).toBeUndefined();
+  });
+
+  it('rejects malformed completion success payloads instead of clearing the draft', async () => {
+    const makeCompletionResponse = () => ({
+      group: {
+        id: 'f4b0b2c8-1d2f-4e1b-9a8b-0b5a7c3d2e11',
+        type: 'draw',
+        status: 'open',
+        title: 'Winter Team Exchange',
+        occasion: 'Secret Santa',
+        eventDate: '2026-12-25',
+        budgetMinor: 200_000,
+        currency: 'INR',
+        description: 'Bring one thoughtful gift for the exchange.',
+        excludeMode: 'manual',
+      },
+      participants: ['organiser', 'participant-1', 'participant-2', 'participant-3'].map(
+        (clientId, index) => ({
+          id: `30000000-0000-4000-8000-00000000000${index + 1}`,
+          clientId,
+          name: ['Alex', 'Sam', 'Jordan', 'Taylor'][index],
+          participatesInDraw: true,
+          isOrganiser: index === 0,
+          inviteStatus: 'pending',
+          createdAt: '2026-12-22T12:00:00.000Z',
+          inviteUrl: `https://planner.example.test/i/one-time-token-${index + 1}`,
+        }),
+      ),
+      participantCount: 4,
+    });
+    const base = makeCompletionResponse();
+    const state = completeDraftThroughStepSeven();
+    const variants: Array<{ name: string; payload: unknown }> = [
+      { name: 'empty group id', payload: { ...base, group: { ...base.group, id: '' } } },
+      {
+        name: 'empty title',
+        payload: { ...base, group: { ...base.group, title: '   ' } },
+      },
+      {
+        name: 'invalid group type',
+        payload: { ...base, group: { ...base.group, type: 'party' } },
+      },
+      {
+        name: 'invalid group status',
+        payload: { ...base, group: { ...base.group, status: 'deleted' } },
+      },
+      {
+        name: 'invalid occasion',
+        payload: { ...base, group: { ...base.group, occasion: 'Birthday' } },
+      },
+      {
+        name: 'null event date',
+        payload: { ...base, group: { ...base.group, eventDate: null } },
+      },
+      {
+        name: 'impossible event date',
+        payload: { ...base, group: { ...base.group, eventDate: '2026-02-31' } },
+      },
+      {
+        name: 'null budget',
+        payload: { ...base, group: { ...base.group, budgetMinor: null } },
+      },
+      {
+        name: 'negative budget',
+        payload: { ...base, group: { ...base.group, budgetMinor: -1 } },
+      },
+      {
+        name: 'fractional budget',
+        payload: { ...base, group: { ...base.group, budgetMinor: 1.5 } },
+      },
+      {
+        name: 'over-cap budget',
+        payload: { ...base, group: { ...base.group, budgetMinor: 5_000_001 } },
+      },
+      {
+        name: 'empty description',
+        payload: { ...base, group: { ...base.group, description: '   ' } },
+      },
+      {
+        name: 'invalid currency',
+        payload: { ...base, group: { ...base.group, currency: 'rupee' } },
+      },
+      {
+        name: 'unsupported exclude mode',
+        payload: { ...base, group: { ...base.group, excludeMode: 'previous_draw' } },
+      },
+      {
+        name: 'wishlist-only with exclusions mode',
+        payload: {
+          ...base,
+          group: { ...base.group, type: 'wishlist_only', excludeMode: 'manual' },
+        },
+      },
+      {
+        name: 'fewer than three participants',
+        payload: {
+          ...base,
+          participants: base.participants.slice(0, 2),
+          participantCount: 2,
+        },
+      },
+      {
+        name: 'participant count mismatch',
+        payload: { ...base, participantCount: 3 },
+      },
+      {
+        name: 'no organiser',
+        payload: {
+          ...base,
+          participants: base.participants.map((participant) => ({
+            ...participant,
+            isOrganiser: false,
+          })),
+        },
+      },
+      {
+        name: 'multiple organisers',
+        payload: {
+          ...base,
+          participants: base.participants.map((participant, index) =>
+            index === 1 ? { ...participant, isOrganiser: true } : participant,
+          ),
+        },
+      },
+      {
+        name: 'duplicate participant ids',
+        payload: {
+          ...base,
+          participants: base.participants.map((participant, index) =>
+            index === 1 ? { ...participant, id: base.participants[0]!.id } : participant,
+          ),
+        },
+      },
+      {
+        name: 'duplicate client ids',
+        payload: {
+          ...base,
+          participants: base.participants.map((participant, index) =>
+            index === 1
+              ? { ...participant, clientId: base.participants[0]!.clientId }
+              : participant,
+          ),
+        },
+      },
+      {
+        name: 'empty participant name',
+        payload: {
+          ...base,
+          participants: base.participants.map((participant, index) =>
+            index === 1 ? { ...participant, name: '  ' } : participant,
+          ),
+        },
+      },
+      {
+        name: 'invalid invite status',
+        payload: {
+          ...base,
+          participants: base.participants.map((participant, index) =>
+            index === 1 ? { ...participant, inviteStatus: 'sent' } : participant,
+          ),
+        },
+      },
+      {
+        name: 'invalid participant createdAt',
+        payload: {
+          ...base,
+          participants: base.participants.map((participant, index) =>
+            index === 1 ? { ...participant, createdAt: 'not-a-date' } : participant,
+          ),
+        },
+      },
+      {
+        name: 'non-http invitation URL',
+        payload: {
+          ...base,
+          participants: base.participants.map((participant, index) =>
+            index === 1 ? { ...participant, inviteUrl: 'javascript:alert(1)' } : participant,
+          ),
+        },
+      },
+      {
+        name: 'relative invitation URL',
+        payload: {
+          ...base,
+          participants: base.participants.map((participant, index) =>
+            index === 1 ? { ...participant, inviteUrl: '/i/one-time-token' } : participant,
+          ),
+        },
+      },
+    ];
+
+    for (const variant of variants) {
+      const fetcher = makeFetcher(() => makeJsonResponse(variant.payload, 201), []);
+      const result = await completeWizardGroup(state, { fetcher });
+      expect(result, variant.name).toMatchObject({
+        ok: false,
+        status: 201,
+        code: 'INVALID_RESPONSE',
+      });
+    }
+
+    const nonFiniteBody = JSON.stringify(base).replace(
+      '"budgetMinor":200000',
+      '"budgetMinor":1e309',
+    );
+    const nonFiniteFetcher = makeFetcher(
+      () =>
+        new Response(nonFiniteBody, {
+          status: 201,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      [],
+    );
+    const nonFinite = await completeWizardGroup(state, { fetcher: nonFiniteFetcher });
+    expect(nonFinite).toMatchObject({ ok: false, status: 201, code: 'INVALID_RESPONSE' });
+  });
+
+  it('maps completion feasibility, auth, validation, server, network, and malformed outcomes without retrying', async () => {
+    const state = completeDraftThroughStepSeven();
+
+    const feasibilityRequests: CapturedRequest[] = [];
+    const infeasible = await completeWizardGroup(state, {
+      fetcher: makeFetcher(
+        () =>
+          makeJsonResponse(
+            {
+              feasible: false,
+              reason: 'These exclusions make a fair draw impossible.',
+              code: 'INFEASIBLE',
+              bottleneck: { giverIds: ['participant-1'], allowedReceiverIds: [] },
+            },
+            422,
+          ),
+        feasibilityRequests,
+      ),
+    });
+    expect(infeasible).toEqual({
+      ok: false,
+      status: 422,
+      code: 'INFEASIBLE',
+      message: 'These exclusions make a fair draw impossible.',
+      feasible: false,
+      reason: 'These exclusions make a fair draw impossible.',
+      bottleneck: { giverIds: ['participant-1'], allowedReceiverIds: [] },
+    });
+    expect(feasibilityRequests).toHaveLength(1);
+
+    const validationRequests: CapturedRequest[] = [];
+    const validationFailure = await completeWizardGroup(state, {
+      fetcher: makeFetcher(
+        () =>
+          makeJsonResponse(
+            {
+              error: {
+                code: 'VALIDATION_ERROR',
+                message: 'Please correct the celebration details and try again.',
+                fieldErrors: { participants: ['Add at least 3 named participants.'] },
+              },
+            },
+            400,
+          ),
+        validationRequests,
+      ),
+    });
+    expect(validationFailure).toMatchObject({
+      ok: false,
+      status: 400,
+      code: 'VALIDATION_ERROR',
+      message: 'Please correct the celebration details and try again.',
+      fieldErrors: { participants: ['Add at least 3 named participants.'] },
+    });
+    expect(validationRequests).toHaveLength(1);
+
+    const authRequests: CapturedRequest[] = [];
+    const unauthorized = await completeWizardGroup(state, {
+      fetcher: makeFetcher(
+        () =>
+          makeJsonResponse(
+            { error: { code: 'UNAUTHENTICATED', message: 'Sign in is required.' } },
+            401,
+          ),
+        authRequests,
+      ),
+    });
+    expect(unauthorized).toMatchObject({
+      ok: false,
+      status: 401,
+      code: 'UNAUTHENTICATED',
+      message: 'Sign in is required.',
+    });
+    expect(authRequests).toHaveLength(1);
+
+    const serverRequests: CapturedRequest[] = [];
+    const serverFailure = await completeWizardGroup(state, {
+      fetcher: makeFetcher(
+        () => new Response('database secret detail', { status: 500 }),
+        serverRequests,
+      ),
+    });
+    expect(serverFailure).toMatchObject({ ok: false, status: 500, code: 'REQUEST_FAILED' });
+    if (!serverFailure.ok) {
+      expect(serverFailure.message).toContain('temporarily unavailable');
+      expect(serverFailure.message).not.toContain('database secret detail');
+    }
+    expect(serverRequests).toHaveLength(1);
+
+    let networkCalls = 0;
+    const networkFetcher = (async () => {
+      networkCalls += 1;
+      throw new TypeError('offline');
+    }) as typeof fetch;
+    const networkFailure = await completeWizardGroup(state, { fetcher: networkFetcher });
+    expect(networkFailure).toMatchObject({ ok: false, status: 0, code: 'NETWORK_ERROR' });
+    expect(networkCalls).toBe(1);
+
+    const malformedRequests: CapturedRequest[] = [];
+    const malformed = await completeWizardGroup(state, {
+      fetcher: makeFetcher(
+        () =>
+          makeJsonResponse(
+            {
+              group: { id: 'f4b0b2c8-1d2f-4e1b-9a8b-0b5a7c3d2e11' },
+              participants: [{ clientId: 'organiser' }],
+              participantCount: 1,
+            },
+            201,
+          ),
+        malformedRequests,
+      ),
+    });
+    expect(malformed).toMatchObject({ ok: false, status: 201, code: 'INVALID_RESPONSE' });
+    expect(malformedRequests).toHaveLength(1);
+
+    const partiallyMalformedRequests: CapturedRequest[] = [];
+    const partiallyMalformed = await completeWizardGroup(state, {
+      fetcher: makeFetcher(
+        () =>
+          makeJsonResponse(
+            {
+              group: {
+                id: 'f4b0b2c8-1d2f-4e1b-9a8b-0b5a7c3d2e11',
+                title: 'Winter Team Exchange',
+              },
+              participants: [],
+              participantCount: 0,
+            },
+            201,
+          ),
+        partiallyMalformedRequests,
+      ),
+    });
+    expect(partiallyMalformed).toMatchObject({
+      ok: false,
+      status: 201,
+      code: 'INVALID_RESPONSE',
+    });
+    expect(partiallyMalformedRequests).toHaveLength(1);
   });
 
   it('maps cooldown, rate-limit, validation, and network failures into typed results', async () => {

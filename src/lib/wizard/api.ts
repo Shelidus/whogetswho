@@ -1,4 +1,20 @@
-import type { ApiErrorBody } from '@/lib/validation/schemas';
+import {
+  EXCLUDE_MODES,
+  GROUP_NAME_MAX_LENGTH,
+  GROUP_STATUSES,
+  GROUP_TYPES,
+  INVITE_STATUSES,
+  MAX_GROUP_BUDGET_MINOR,
+  MAX_GROUP_SIZE,
+  MESSAGE_MAX_LENGTH,
+  MIN_GROUP_SIZE,
+  PARTICIPANT_NAME_MAX_LENGTH,
+  canonicalizeExclusionRules,
+  isOccasionPreset,
+  isRealCalendarDate,
+  type ApiErrorBody,
+} from '@/lib/validation/schemas';
+import { getActiveDrawers, getNamedParticipants, normalizeWizardDraft } from './model';
 import type { WizardState } from './state';
 import { normalizeEmail } from './validation';
 
@@ -33,6 +49,39 @@ export interface WizardGroupCreateSuccess {
   participantCount: number;
 }
 
+export interface WizardFeasibilityBottleneck {
+  giverIds: string[];
+  allowedReceiverIds: string[];
+}
+
+export interface WizardGroupCompletionParticipant {
+  id: string;
+  clientId: string;
+  name: string;
+  participatesInDraw: boolean;
+  isOrganiser: boolean;
+  inviteStatus: string;
+  createdAt: string;
+  inviteUrl: string;
+}
+
+export interface WizardGroupCompletionSuccess {
+  group: {
+    id: string;
+    type: string;
+    status: string;
+    title: string;
+    occasion: string;
+    eventDate: string | null;
+    budgetMinor: number | null;
+    currency: string;
+    description: string | null;
+    excludeMode: string;
+  };
+  participants: WizardGroupCompletionParticipant[];
+  participantCount: number;
+}
+
 export interface WizardApiFailure {
   ok: false;
   status: number;
@@ -40,6 +89,9 @@ export interface WizardApiFailure {
   message: string;
   fieldErrors?: Record<string, string[]>;
   retryAfterSeconds?: number;
+  feasible?: false;
+  reason?: string;
+  bottleneck?: WizardFeasibilityBottleneck;
 }
 
 export type WizardApiResult<T> = ({ ok: true } & T) | WizardApiFailure;
@@ -91,6 +143,41 @@ function firstFieldErrorMessage(fieldErrors?: Record<string, string[]>): string 
   return undefined;
 }
 
+function getFeasibilityFailureBody(value: unknown): {
+  code?: string;
+  reason: string;
+  bottleneck?: WizardFeasibilityBottleneck;
+} | null {
+  if (
+    !isRecord(value) ||
+    value.feasible !== false ||
+    typeof value.reason !== 'string' ||
+    value.reason.trim().length === 0
+  ) {
+    return null;
+  }
+
+  let bottleneck: WizardFeasibilityBottleneck | undefined;
+  if (
+    isRecord(value.bottleneck) &&
+    Array.isArray(value.bottleneck.giverIds) &&
+    value.bottleneck.giverIds.every((id) => typeof id === 'string') &&
+    Array.isArray(value.bottleneck.allowedReceiverIds) &&
+    value.bottleneck.allowedReceiverIds.every((id) => typeof id === 'string')
+  ) {
+    bottleneck = {
+      giverIds: value.bottleneck.giverIds,
+      allowedReceiverIds: value.bottleneck.allowedReceiverIds,
+    };
+  }
+
+  return {
+    ...(typeof value.code === 'string' ? { code: value.code } : {}),
+    reason: value.reason,
+    ...(bottleneck ? { bottleneck } : {}),
+  };
+}
+
 type PayloadGuard = (payload: Record<string, unknown>) => boolean;
 
 function isRecordWithKey(value: unknown, key: string): Record<string, unknown> | null {
@@ -132,6 +219,105 @@ function isGroupCreateSuccessPayload(payload: Record<string, unknown>): boolean 
   );
 }
 
+function isStringWithinLength(value: unknown, min: number, max: number): value is string {
+  if (typeof value !== 'string') return false;
+  const trimmed = value.trim();
+  return trimmed.length >= min && trimmed.length <= max;
+}
+
+function isOneOf<T extends string>(value: unknown, options: readonly T[]): value is T {
+  return typeof value === 'string' && (options as readonly string[]).includes(value);
+}
+
+function isValidIsoTimestamp(value: unknown): value is string {
+  return (
+    typeof value === 'string' &&
+    value.length > 0 &&
+    value.length <= 64 &&
+    !Number.isNaN(Date.parse(value))
+  );
+}
+
+function isHttpUrl(value: unknown): value is string {
+  if (typeof value !== 'string' || value.length === 0 || value.length > 2048) return false;
+  try {
+    const parsed = new URL(value);
+    return (
+      (parsed.protocol === 'http:' || parsed.protocol === 'https:') &&
+      !parsed.username &&
+      !parsed.password
+    );
+  } catch {
+    return false;
+  }
+}
+
+function isValidCompletionGroup(group: Record<string, unknown>): boolean {
+  if (
+    !isStringWithinLength(group.id, 1, 128) ||
+    !isOneOf(group.type, GROUP_TYPES) ||
+    !isOneOf(group.status, GROUP_STATUSES) ||
+    !isStringWithinLength(group.title, 1, GROUP_NAME_MAX_LENGTH) ||
+    typeof group.occasion !== 'string' ||
+    !isOccasionPreset(group.occasion) ||
+    typeof group.eventDate !== 'string' ||
+    !isRealCalendarDate(group.eventDate) ||
+    typeof group.budgetMinor !== 'number' ||
+    !Number.isFinite(group.budgetMinor) ||
+    !Number.isInteger(group.budgetMinor) ||
+    group.budgetMinor < 0 ||
+    group.budgetMinor > MAX_GROUP_BUDGET_MINOR ||
+    typeof group.currency !== 'string' ||
+    !/^[A-Z]{3}$/.test(group.currency) ||
+    !isStringWithinLength(group.description, 1, MESSAGE_MAX_LENGTH) ||
+    !isOneOf(group.excludeMode, EXCLUDE_MODES)
+  ) {
+    return false;
+  }
+  return group.type !== 'wishlist_only' || group.excludeMode === 'none';
+}
+
+function isGroupCompletionSuccessPayload(payload: Record<string, unknown>): boolean {
+  const group = isRecordWithKey(payload, 'group');
+  if (group === null || !isValidCompletionGroup(group)) return false;
+  if (
+    typeof payload.participantCount !== 'number' ||
+    !Number.isInteger(payload.participantCount) ||
+    payload.participantCount < MIN_GROUP_SIZE ||
+    payload.participantCount > MAX_GROUP_SIZE ||
+    !Array.isArray(payload.participants) ||
+    payload.participants.length !== payload.participantCount
+  ) {
+    return false;
+  }
+
+  const seenIds = new Set<string>();
+  const seenClientIds = new Set<string>();
+  let organiserCount = 0;
+
+  for (const participant of payload.participants) {
+    if (!isRecord(participant)) return false;
+    if (
+      !isStringWithinLength(participant.id, 1, 128) ||
+      !isStringWithinLength(participant.clientId, 1, 64) ||
+      !isStringWithinLength(participant.name, 1, PARTICIPANT_NAME_MAX_LENGTH) ||
+      typeof participant.participatesInDraw !== 'boolean' ||
+      typeof participant.isOrganiser !== 'boolean' ||
+      !isOneOf(participant.inviteStatus, INVITE_STATUSES) ||
+      !isValidIsoTimestamp(participant.createdAt) ||
+      !isHttpUrl(participant.inviteUrl)
+    ) {
+      return false;
+    }
+    if (seenIds.has(participant.id) || seenClientIds.has(participant.clientId)) return false;
+    seenIds.add(participant.id);
+    seenClientIds.add(participant.clientId);
+    if (participant.isOrganiser) organiserCount += 1;
+  }
+
+  return organiserCount === 1;
+}
+
 async function postJson<T>(
   path: string,
   body: unknown,
@@ -168,6 +354,20 @@ async function postJson<T>(
   }
 
   if (!response.ok) {
+    if (response.status === 422) {
+      const feasibility = getFeasibilityFailureBody(payload);
+      if (feasibility) {
+        return {
+          ok: false,
+          status: response.status,
+          code: feasibility.code ?? 'INFEASIBLE',
+          message: feasibility.reason,
+          feasible: false,
+          reason: feasibility.reason,
+          ...(feasibility.bottleneck ? { bottleneck: feasibility.bottleneck } : {}),
+        };
+      }
+    }
     const parsedError = getApiErrorBody(payload);
     const fallbackMessage =
       response.status >= 500
@@ -266,5 +466,98 @@ export function createWizardGroupMetadata(
     buildManagedGroupCreatePayload(state),
     options,
     isGroupCreateSuccessPayload,
+  );
+}
+
+export type GroupCompletionPayload = {
+  type: WizardState['groupType'];
+  title: string;
+  occasion: string;
+  eventDate: string | null;
+  budgetMinor: number | null;
+  currency: 'INR';
+  description: string;
+  excludeMode: 'none' | 'manual';
+  exclusionDirection: WizardState['exclusionDirection'];
+  participants: Array<{
+    clientId: string;
+    name: string;
+    email?: string;
+    participatesInDraw: boolean;
+    isOrganiser: boolean;
+  }>;
+  exclusions: Array<{
+    giverId: string;
+    excludedId: string;
+    direction: WizardState['exclusionDirection'];
+  }>;
+};
+
+/**
+ * Builds the strict atomic-completion payload from the normalized wizard draft.
+ * Only named participants (blank slots omitted) and local client IDs are sent;
+ * server-owned IDs/status/tokens, OTP codes, and the organiser email are never
+ * included (the server derives the organiser identity/email from the session).
+ */
+export function buildGroupCompletionPayload(state: WizardState): GroupCompletionPayload {
+  const normalizedState = normalizeWizardDraft(state);
+  const namedParticipants = getNamedParticipants(normalizedState);
+  const activeIds = new Set(getActiveDrawers(normalizedState).map((participant) => participant.id));
+  const excludeMode =
+    normalizedState.groupType === 'draw' && normalizedState.exclusionMode === 'manual'
+      ? 'manual'
+      : 'none';
+  const filteredExclusions =
+    excludeMode === 'manual'
+      ? normalizedState.exclusions.filter(
+          (rule) =>
+            rule.giverId !== rule.excludedId &&
+            activeIds.has(rule.giverId) &&
+            activeIds.has(rule.excludedId),
+        )
+      : [];
+  let exclusions: GroupCompletionPayload['exclusions'] = [];
+  if (filteredExclusions.length > 0) {
+    try {
+      exclusions = canonicalizeExclusionRules(filteredExclusions);
+    } catch {
+      // Invalid/overlapping rules are rejected by wizard validation and the
+      // strict server schema; preserve them for the server to report.
+      exclusions = filteredExclusions;
+    }
+  }
+
+  return {
+    type: normalizedState.groupType,
+    title: normalizedState.groupName.trim(),
+    occasion: normalizedState.occasion.trim(),
+    eventDate: normalizedState.eventDate,
+    budgetMinor: normalizedState.budgetMinor,
+    currency: 'INR',
+    description: normalizedState.invitationMessage.trim(),
+    excludeMode,
+    exclusionDirection: normalizedState.exclusionDirection,
+    participants: namedParticipants.map((participant) => ({
+      clientId: participant.id,
+      name: participant.name.trim(),
+      ...(!participant.isOrganiser && participant.email?.trim()
+        ? { email: participant.email.trim() }
+        : {}),
+      participatesInDraw: participant.participatesInDraw,
+      isOrganiser: participant.isOrganiser,
+    })),
+    exclusions,
+  };
+}
+
+export function completeWizardGroup(
+  state: WizardState,
+  options?: ApiRequestOptions,
+): Promise<WizardApiResult<WizardGroupCompletionSuccess>> {
+  return postJson<WizardGroupCompletionSuccess>(
+    '/api/groups/complete',
+    buildGroupCompletionPayload(state),
+    options,
+    isGroupCompletionSuccessPayload,
   );
 }

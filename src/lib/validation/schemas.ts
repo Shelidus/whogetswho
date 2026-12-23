@@ -487,6 +487,167 @@ export const managedGroupUpdateSchema = z
     message: 'Provide at least one field to update.',
   });
 
+/**
+ * Wizard completion request contract. Unlike the metadata-only group schema,
+ * the wizard supplies a complete roster, exclusions and all required metadata
+ * in one strict payload; the server derives organiser identity and tokens.
+ */
+export const exclusionDirectionSchema = z.enum(EXCLUSION_DIRECTIONS);
+
+export const groupCompletionParticipantSchema = z
+  .object({
+    clientId: z
+      .string()
+      .trim()
+      .min(1, 'Participant local ID is required.')
+      .max(64, 'Participant local ID is too long.'),
+    name: displayNameSchema,
+    email: emailSchema.nullable().optional(),
+    participatesInDraw: z.boolean({
+      error: 'Choose whether this participant is drawing a name.',
+    }),
+    isOrganiser: z.boolean({ error: 'Choose whether this participant is the organiser.' }),
+  })
+  .strict();
+
+export const groupCompletionSchema = z
+  .object({
+    type: z.enum(GROUP_TYPES),
+    title: groupNameSchema,
+    occasion: occasionSchema,
+    eventDate: eventDateSchema,
+    budgetMinor: groupBudgetSchema,
+    currency: currencyCodeSchema.default('INR'),
+    description: invitationMessageSchema,
+    excludeMode: excludeModeSchema,
+    exclusionDirection: exclusionDirectionSchema,
+    participants: z
+      .array(groupCompletionParticipantSchema)
+      .min(MIN_GROUP_SIZE, `Add at least ${MIN_GROUP_SIZE} named participants.`)
+      .max(MAX_GROUP_SIZE, `A group can have at most ${MAX_GROUP_SIZE} participants.`),
+    exclusions: z
+      .array(exclusionRuleSchema)
+      .max(MAX_EXCLUSION_RULES, `A request can include at most ${MAX_EXCLUSION_RULES} rules.`)
+      .default([]),
+  })
+  .strict()
+  .superRefine((data, ctx) => {
+    const seenClientIds = new Set<string>();
+    const seenNames = new Set<string>();
+    let organiserCount = 0;
+
+    data.participants.forEach((participant, index) => {
+      if (seenClientIds.has(participant.clientId)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['participants', index, 'clientId'],
+          message: 'Participant local IDs must be unique.',
+        });
+      }
+      seenClientIds.add(participant.clientId);
+
+      if (participant.isOrganiser) organiserCount += 1;
+
+      if (participant.isOrganiser && participant.email !== undefined) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['participants', index, 'email'],
+          message: 'Organiser email is derived from the verified session.',
+        });
+      }
+
+      const key = getParticipantNameKey(participant.name);
+      if (seenNames.has(key)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['participants', index, 'name'],
+          message: 'Participant names must be unique.',
+        });
+      }
+      seenNames.add(key);
+    });
+
+    if (organiserCount !== 1) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['participants'],
+        message: 'Exactly one participant must be marked as the organiser.',
+      });
+    }
+
+    if (data.type === 'wishlist_only') {
+      if (data.excludeMode !== 'none') {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['excludeMode'],
+          message: 'Wish-list-only groups do not use draw exclusions.',
+        });
+      }
+      if (data.exclusions.length > 0) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['exclusions'],
+          message: 'Wish-list-only groups do not support exclusions.',
+        });
+      }
+      return;
+    }
+
+    const activeIds = new Set(
+      data.participants
+        .filter((participant) => participant.participatesInDraw)
+        .map((participant) => participant.clientId),
+    );
+    if (activeIds.size < MIN_GROUP_SIZE) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['participants'],
+        message: `At least ${MIN_GROUP_SIZE} participants must participate in the draw.`,
+      });
+    }
+    if (data.excludeMode === 'none' && data.exclusions.length > 0) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['exclusions'],
+        message: 'Exclusions must be empty when excludeMode is none.',
+      });
+    }
+    if (data.exclusions.length > 0 && activeIds.size < MIN_SIZE_FOR_EXCLUSIONS) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['exclusions'],
+        message: `Exclusions require at least ${MIN_SIZE_FOR_EXCLUSIONS} active drawing participants.`,
+      });
+    }
+
+    data.exclusions.forEach((rule, index) => {
+      if (!activeIds.has(rule.giverId)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['exclusions', index, 'giverId'],
+          message: 'Exclusion references a participant who is not an active drawing participant.',
+        });
+      }
+      if (!activeIds.has(rule.excludedId)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['exclusions', index, 'excludedId'],
+          message: 'Exclusion references a participant who is not an active drawing participant.',
+        });
+      }
+    });
+
+    for (const issue of validateExclusionRules(data.exclusions)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: issue.ruleIndex !== undefined ? ['exclusions', issue.ruleIndex] : ['exclusions'],
+        message: issue.message,
+      });
+    }
+  });
+
+export type GroupCompletionInput = z.infer<typeof groupCompletionSchema>;
+
 // ---------------------------------------------------------------------------
 // Wishlist Item Schema
 // ---------------------------------------------------------------------------

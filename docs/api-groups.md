@@ -1,8 +1,8 @@
 # Group & Participant Management API
 
-**Status (Phase 5C M3):** The metadata-only group routes, organiser participant-management and invitation-token rotation routes, stateless public exclusion feasibility validation, and organiser exclusion replacement/feasibility routes are implemented. Draw/redraw, invite/join, reveal, wishlist, and send-invite routes described in `docs/architecture.md` are **proposed** for later Phase 5C/5D milestones and are not implemented. M1/M2/M3 made no database schema changes, migrations, auth/OTP implementation changes, or matching-engine changes.
+**Status (Phase 5C M4):** The metadata-only group routes, organiser participant-management and invitation-token rotation routes, stateless public exclusion feasibility validation, organiser exclusion replacement/feasibility routes, and atomic wizard completion (`POST /api/groups/complete`) are implemented. The existing metadata-only `POST /api/groups` route keeps its contract and response shape unchanged. Draw/redraw, invite/join, reveal, wishlist, and send-invite routes described in `docs/architecture.md` are **proposed** for later Phase 5C/5D milestones and are not implemented. M1/M2/M3/M4 made no database schema changes, migrations, auth/OTP implementation changes, or matching-engine changes.
 
-**Verification boundary:** M2/M3 unit tests use handler/store fakes plus fake transaction wrappers, including a fake that throws before any read/write or inside the transaction callback. They cover handler contracts, validation, projections, token hashing, feasibility checks, canonical rule persistence calls, compatibility cleanup calls, and transaction-wrapper entry/failure propagation only. Live PostgreSQL query execution, rollback after a partial write, group-row `FOR UPDATE` locking under concurrency, and schema constraints remain unverified in this workspace; migrations have not been applied.
+**Verification boundary:** M2/M3/M4 unit tests use handler/service/store fakes plus fake transaction wrappers, including fakes that throw before any read/write or inside the transaction callback. They cover handler contracts, validation, projections, token hashing, feasibility checks, canonical rule persistence calls, compatibility cleanup calls, completion transaction orchestration, and transaction-wrapper entry/failure propagation only. Live PostgreSQL query execution, rollback after a partial write, group-row `FOR UPDATE` locking under concurrency, uniqueness constraints, and schema constraints remain unverified in this workspace; migrations have not been applied. Browser E2E for the wizard completion flow is also unverified.
 
 All organiser endpoints require the existing `ss_session` cookie. The public exclusion-validation endpoint deliberately requires no session. All mutating requests pass the shared Origin/Referer and Fetch Metadata policy. Errors use `{ error: { code, message, fieldErrors? } }` except successful feasibility bodies and the direct `422` feasibility body documented below; internal database details, emails, token material, cross-group membership, and assignment data are not returned.
 
@@ -77,7 +77,69 @@ Responses include `Cache-Control: private, no-store`:
 
 `organiserUserId`, group `status`, participants, exclusions, assignments, and database IDs are not accepted from the request. Organiser identity comes only from the verified session. Creation transactionally inserts one `open` group and returns `201` with `{ group, participantCount: 0 }`.
 
-The current schema stores one optional `budgetMinor`, not minimum and maximum budget values. `occasion` is stored as the preset-name string; there is no separate event-type table or slug column. Group creation remains metadata-only; participants are managed through the participant endpoints below.
+The current schema stores one optional `budgetMinor`, not minimum and maximum budget values. `occasion` is stored as the preset-name string; there is no separate event-type table or slug column. Group creation remains metadata-only; participants are managed through the participant endpoints below. The wizard uses the separate atomic completion route below instead of this metadata-only route.
+
+## Complete a group atomically (wizard)
+
+`POST /api/groups/complete` — **Existing (M4)**
+
+Requires the authenticated `ss_session` cookie and same-origin/CSRF protection. Every response includes `Cache-Control: private, no-store`. The request body is a strict JSON object with a 1 MiB streaming limit (oversized bodies return `400 VALIDATION_ERROR` with a `_root` field error); malformed JSON returns `400 INVALID_JSON`. Unknown fields are rejected.
+
+| Field | Type | Rules |
+|---|---|---|
+| `type` | `draw` or `wishlist_only` | Required |
+| `title` | string | Required, trimmed, 1–64 characters |
+| `occasion` | string | Required; one of the 11 presets |
+| `eventDate` | string | Required; real non-null calendar date in `YYYY-MM-DD` format |
+| `budgetMinor` | integer | Required; `0–5,000,000` paise (₹50,000) |
+| `currency` | 3-letter code | Optional; defaults to `INR`, normalized uppercase |
+| `description` | string | Required; trimmed, non-empty invitation message, max 2,048 characters; stored in `groups.message` |
+| `excludeMode` | `none` or `manual` | Required; `previous_draw` rejected; `wishlist_only` requires `none` |
+| `exclusionDirection` | `mutual` or `one_way` | Required |
+| `participants` | array | 3–500 named participants including the organiser, counted once; strict participant objects |
+| `participants[].clientId` | string | Required local opaque ID, trimmed, 1–64 characters, unique within the request |
+| `participants[].name` | string | Required, trimmed, 1–32 characters; duplicate names are rejected case-insensitively after trimming |
+| `participants[].email` | string or `null` | Optional for non-organisers; normalized lowercase. **Any `email` field on the organiser is rejected** because the organiser email is derived from the session |
+| `participants[].participatesInDraw` | boolean | Required |
+| `participants[].isOrganiser` | boolean | Required; exactly one participant must be `true` |
+| `exclusions` | array | Defaults to `[]`; max 5,000 canonical rules; strict rule objects |
+| `exclusions[].giverId` / `excludedId` | string | Must reference active (`participatesInDraw: true`) submitted participant `clientId`s and differ from each other |
+| `exclusions[].direction` | `mutual` or `one_way` | Optional in a rule; defaults to `mutual` |
+
+Additional validation rules:
+
+- `draw` groups require at least 3 active drawing participants; exclusions require at least 4 active drawing participants.
+- `wishlist_only` groups require `excludeMode: none` and an empty `exclusions` array.
+- `excludeMode: none` requires an empty `exclusions` array.
+- Duplicate rules (including reversed mutual pairs), overlapping mutual/one-way rules, duplicate directed rows, unknown/inactive participant references, and self-exclusions are rejected.
+
+Behavior and persistence:
+
+- Organiser identity (`userId`) and email come solely from the authenticated session; non-organiser participants receive `userId: null` and their optional supplied email or `null`.
+- The pure `checkFeasibility()` helper runs for `draw` groups **before** token generation or database writes. Infeasible requests return the direct M3-style `422 { feasible: false, reason, code?, bottleneck? }` body and perform no writes or token generation. `generateAssignments()` is never called and `src/lib/matching/**` is unchanged.
+- Server-side participant UUIDs are generated and mapped from `clientId`; exclusions are mapped to server UUIDs via `expandExclusionRules()`.
+- Every participant, including the organiser, receives a fresh invitation token through `createInviteToken()`/`hashInviteToken()` using the validated `NEXT_PUBLIC_APP_URL` origin. Only token hashes are persisted; raw tokens exist only as one-time `inviteUrl` values (`<appOrigin>/i/<token>`) in the successful response. Tokens are never logged, persisted in browser storage, or placed in history or error responses. No emails or invitations are sent; token rotation is the recovery path if the response is lost.
+- One Drizzle transaction inserts the group (`status: open`, session organiser ID, metadata, final `excludeMode`), inserts the organiser participant, inserts the remaining participants, and chunk-inserts expanded manual exclusions with `source: manual`. There is no independent API sequence.
+
+Success: `201` with:
+
+```json
+{
+  "group": { "id": "uuid", "type": "draw", "status": "open", "title": "...", "occasion": "...", "eventDate": "2026-12-25", "budgetMinor": 200000, "currency": "INR", "description": "...", "excludeMode": "manual", "drawnAt": null, "createdAt": "...", "updatedAt": "..." },
+  "participants": [
+    { "id": "uuid", "clientId": "organiser", "name": "Alex", "participatesInDraw": true, "isOrganiser": true, "inviteStatus": "pending", "createdAt": "...", "inviteUrl": "https://app.example/i/<token>" },
+    { "id": "uuid", "clientId": "participant-1", "name": "Sam", "participatesInDraw": true, "isOrganiser": false, "inviteStatus": "pending", "createdAt": "...", "inviteUrl": "https://app.example/i/<token>" },
+    { "id": "uuid", "clientId": "participant-2", "name": "Jordan", "participatesInDraw": true, "isOrganiser": false, "inviteStatus": "pending", "createdAt": "...", "inviteUrl": "https://app.example/i/<token>" }
+  ],
+  "participantCount": 3
+}
+```
+
+The safe response omits `organiserUserId`, emails, `userId`, token hashes, assignments, and database internals. Error statuses are `400` (`INVALID_JSON`/`VALIDATION_ERROR`), `401 UNAUTHENTICATED`, `403 FORBIDDEN_ORIGIN`, `422` direct feasibility body, and generic `500 INTERNAL_ERROR` without database/token details.
+
+**Client retry and duplicate risk:** M4 has no durable request-level idempotency key. The wizard keeps an in-flight guard and does not automatically retry ambiguous network, server, or malformed responses; it preserves the local draft and warns that the server may already have completed the group before the user retries. Users can rotate invitation tokens after a lost response to recover links. Duplicate group creation remains possible if a user explicitly resubmits after an ambiguous failure.
+
+**M4 verification boundary:** Handler/service tests use an in-memory completion store, schema validation, token verification, and a mocked matching module to verify feasibility pre-checks, no token generation/writes on failure, transaction-call inputs, response privacy, and one-time token URLs. Store tests use fake Drizzle transaction/query stubs to verify single-transaction entry, insert order, manual exclusion expansion/chunking, returned projections, and error propagation. They do **not** prove live PostgreSQL rollback after a partial write, uniqueness constraints under concurrency, or browser E2E behavior.
 
 ## List groups
 
@@ -236,10 +298,10 @@ M2 unit tests exercise the HTTP handlers and service with a fake participant sto
 | `403` | Cross-origin mutation rejected |
 | `404` | Group/participant missing, or group/participant not owned by the authenticated organiser (generic codes: `GROUP_NOT_FOUND`, `PARTICIPANT_NOT_FOUND`) |
 | `409` | Group lifecycle state disallows the operation, or a protected/assigned participant cannot be removed (`GROUP_NOT_EDITABLE`, `PARTICIPANT_ORGANISER_PROTECTED`, `PARTICIPANT_HAS_ASSIGNMENTS`) |
-| `422` | Exclusion combination is infeasible; body is `{ feasible: false, reason, code?, bottleneck? }` and no persistence changes occur |
+| `422` | Exclusion/draw combination is infeasible; body is `{ feasible: false, reason, code?, bottleneck? }` and no persistence changes or token generation occur |
 | `429` | Public exclusion-validation rate limit exceeded (`RATE_LIMITED`, with `Retry-After`) |
 | `500` | Generic internal failure; database details, emails, token material, and assignment data are not exposed |
 
 ## Not included in this API phase
 
-Participant invitation email delivery (`send-invite`), join links, draw/redraw, reveals, wish lists, and dashboard/group UI remain **proposed** contracts in `docs/architecture.md` and are not implemented. The generated schema migrations were not applied; live PostgreSQL integration and browser E2E testing remain pending until configured infrastructure is available.
+Atomic wizard completion returns one-time invitation URLs but sends no emails. Participant invitation email delivery (`send-invite`), join links, draw/redraw, reveals, wish lists, and dashboard/group UI remain **proposed** contracts in `docs/architecture.md` and are not implemented. The generated schema migrations were not applied; live PostgreSQL integration and browser E2E testing remain pending until configured infrastructure is available.

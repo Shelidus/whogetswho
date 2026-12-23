@@ -1,3 +1,4 @@
+import type { WizardGroupCompletionSuccess } from '@/lib/wizard/api';
 import type { WizardState, WizardStepIndex } from '@/lib/wizard/state';
 import type { WizardFieldErrors } from '@/lib/wizard/validation';
 
@@ -22,7 +23,6 @@ export interface WizardOtpUiState {
   verifyMessage: string | null;
   saveStatus: 'idle' | 'saving' | 'saved' | 'error';
   saveMessage: string | null;
-  savedGroup: { id: string; title: string } | null;
 }
 
 export function createInitialWizardOtpUiState(): WizardOtpUiState {
@@ -36,12 +36,13 @@ export function createInitialWizardOtpUiState(): WizardOtpUiState {
     verifyMessage: null,
     saveStatus: 'idle',
     saveMessage: null,
-    savedGroup: null,
   };
 }
 
 export interface ConfirmStepProps extends EditableStepComponentProps {
   otp: WizardOtpUiState;
+  completion: WizardGroupCompletionSuccess | null;
+  draftCleanupWarning: string | null;
   onRequestOtp: () => void;
   onVerifyOtp: () => void;
   onCreateGroup: () => void;

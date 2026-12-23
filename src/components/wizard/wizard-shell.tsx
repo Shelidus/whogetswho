@@ -1,15 +1,29 @@
 'use client';
 
-import { ArrowLeft, ArrowRight, Gift, Sparkles } from 'lucide-react';
-import Link from 'next/link';
+import { ArrowLeft, ArrowRight, Sparkles } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
-import { createWizardGroupMetadata, requestWizardOtp, verifyWizardOtp } from '@/lib/wizard/api';
+import {
+  completeWizardGroup,
+  requestWizardOtp,
+  verifyWizardOtp,
+  type WizardApiFailure,
+  type WizardGroupCompletionSuccess,
+} from '@/lib/wizard/api';
+import {
+  addBeforeUnloadGuard,
+  areWizardNavigationControlsLocked,
+  getCompletionDraftIndicator,
+  getCompletionDraftWarning,
+  resolveDisplayedWizardStep,
+} from '@/lib/wizard/completion-ui';
 import { normalizeWizardDraft, prepareDraftForStep } from '@/lib/wizard/model';
 import { readStepFromSearch, resolveInitialStep, withStepParam } from '@/lib/wizard/navigation';
 import {
+  clearWizardDraftForCompletion,
   getSessionStorageSafely,
-  loadWizardDraft,
+  loadWizardDraftForHydration,
   saveWizardDraft,
+  type WizardDraftCleanupOutcome,
 } from '@/lib/wizard/persistence';
 import {
   createInitialWizardState,
@@ -39,18 +53,25 @@ import { StepMessage } from './step-message';
 import { StepOrganiser } from './step-organiser';
 import { StepParticipants } from './step-participants';
 import { createInitialWizardOtpUiState, type WizardOtpUiState } from './step-types';
+import { WizardBrand } from './wizard-brand';
 
 interface WizardShellState {
   draft: WizardState;
   hydrated: boolean;
+  draftRecoveryBlocked: boolean;
 }
 
 type WizardShellAction =
   | WizardAction
-  | { type: 'finish-hydration'; restored: Partial<WizardState>; step: WizardStepIndex };
+  | {
+      type: 'finish-hydration';
+      restored: Partial<WizardState>;
+      step: WizardStepIndex;
+      blockedByCompletion: boolean;
+    };
 
 function createInitialShellState(): WizardShellState {
-  return { draft: createInitialWizardState(), hydrated: false };
+  return { draft: createInitialWizardState(), hydrated: false, draftRecoveryBlocked: false };
 }
 
 function shellReducer(state: WizardShellState, action: WizardShellAction): WizardShellState {
@@ -65,7 +86,11 @@ function shellReducer(state: WizardShellState, action: WizardShellAction): Wizar
       type: 'go-to-step',
       step: action.step,
     });
-    return { draft: steppedDraft, hydrated: true };
+    return {
+      draft: steppedDraft,
+      hydrated: true,
+      draftRecoveryBlocked: action.blockedByCompletion,
+    };
   }
 
   if (action.type === 'patch') {
@@ -78,47 +103,59 @@ function shellReducer(state: WizardShellState, action: WizardShellAction): Wizar
   return { ...state, draft: wizardReducer(state.draft, action) };
 }
 
-function resetOtpAfterEmailChange(previous: WizardOtpUiState): WizardOtpUiState {
-  if (!previous.savedGroup) return createInitialWizardOtpUiState();
-  return {
-    ...createInitialWizardOtpUiState(),
-    saveStatus: 'saved',
-    savedGroup: previous.savedGroup,
-  };
+function getCompletionFailureMessage(result: WizardApiFailure): string {
+  if (
+    result.code === 'NETWORK_ERROR' ||
+    result.code === 'INVALID_RESPONSE' ||
+    result.status >= 500
+  ) {
+    return 'We could not confirm whether your celebration was created. The server may have completed it, and your draft is still here. Check before trying again so you do not create a duplicate.';
+  }
+  return result.message;
 }
 
 export function WizardShell() {
   const [state, dispatch] = useReducer(shellReducer, undefined, createInitialShellState);
-  const { draft, hydrated } = state;
+  const { draft, hydrated, draftRecoveryBlocked } = state;
   const currentStep = draft.currentStep;
-  const step = WIZARD_STEPS[currentStep]!;
 
   const [showErrors, setShowErrors] = useState(false);
   const [errorFocusNonce, setErrorFocusNonce] = useState(0);
   const [otp, setOtp] = useState<WizardOtpUiState>(createInitialWizardOtpUiState);
+  const [completion, setCompletion] = useState<WizardGroupCompletionSuccess | null>(null);
   const [draftPersistenceFailed, setDraftPersistenceFailed] = useState(false);
+  const [draftCleanupOutcome, setDraftCleanupOutcome] =
+    useState<WizardDraftCleanupOutcome>('cleared');
+  const completed = completion !== null;
+  const completionInFlight = otp.saveStatus === 'saving';
+  const controlsLocked = areWizardNavigationControlsLocked(completed, completionInFlight);
+  const displayedStep = resolveDisplayedWizardStep(currentStep, completed);
+  const step = WIZARD_STEPS[displayedStep]!;
 
   const draftRef = useRef(draft);
   const lastFocusedStepRef = useRef<WizardStepIndex | null>(null);
   const otpRequestInFlightRef = useRef(false);
   const otpVerifyInFlightRef = useRef(false);
   const groupSaveInFlightRef = useRef(false);
+  const completedRef = useRef(false);
 
   useEffect(() => {
     draftRef.current = draft;
   }, [draft]);
 
-  const validation = useMemo(() => validateWizardStep(draft, currentStep), [draft, currentStep]);
+  const validation = useMemo(
+    () => validateWizardStep(draft, displayedStep),
+    [draft, displayedStep],
+  );
   const displayedErrors: WizardFieldErrors = showErrors ? validation.errors : {};
   const stepCompletion = useMemo(() => {
-    const completion = getWizardStepCompletion(draft);
-    completion[8] =
-      completion[8] === true && (otp.verifyStatus === 'verified' || otp.savedGroup !== null);
-    return completion;
-  }, [draft, otp.verifyStatus, otp.savedGroup]);
+    const steps = getWizardStepCompletion(draft);
+    steps[8] = completed || (steps[8] === true && otp.verifyStatus === 'verified');
+    return steps;
+  }, [draft, otp.verifyStatus, completed]);
   const completedCount = stepCompletion.filter(Boolean).length;
-  const percentComplete = Math.round(((currentStep + 1) / WIZARD_STEPS.length) * 100);
-  const progressLabel = `${currentStep + 1} of ${WIZARD_STEPS.length}`;
+  const percentComplete = Math.round(((displayedStep + 1) / WIZARD_STEPS.length) * 100);
+  const progressLabel = `${displayedStep + 1} of ${WIZARD_STEPS.length}`;
 
   const triggerValidationFocus = useCallback(() => {
     setShowErrors(true);
@@ -128,7 +165,8 @@ export function WizardShell() {
   // Hydrate the local draft, restore a safe step, and keep browser history safe.
   useEffect(() => {
     const storage = getSessionStorageSafely();
-    const restored = loadWizardDraft(storage);
+    const hydration = loadWizardDraftForHydration(storage);
+    const restored = hydration.restored;
     const merged = normalizeWizardDraft(
       wizardReducer(createInitialWizardState(), {
         type: 'hydrate',
@@ -143,6 +181,7 @@ export function WizardShell() {
       type: 'finish-hydration',
       restored: restored ?? {},
       step: initialStep,
+      blockedByCompletion: hydration.blockedByCompletion,
     });
 
     if (initialStep > 0 ? requestedStep !== initialStep : new URLSearchParams(search).has('step')) {
@@ -150,6 +189,9 @@ export function WizardShell() {
     }
 
     function restoreStepFromHistory() {
+      if (areWizardNavigationControlsLocked(completedRef.current, groupSaveInFlightRef.current)) {
+        return;
+      }
       const historySearch = window.location.search;
       const explicitStep = readStepFromSearch(historySearch);
       const hasStepParam = new URLSearchParams(historySearch).has('step');
@@ -170,16 +212,20 @@ export function WizardShell() {
     return () => window.removeEventListener('popstate', restoreStepFromHistory);
   }, []);
 
+  // Warn before unloading once completion exists because one-time links live only in memory.
+  useEffect(() => addBeforeUnloadGuard(window, completed), [completed]);
+
   // Persist the draft to sessionStorage and report honestly if storage is unavailable.
+  // Once completion succeeds the draft is cleared and autosave stops permanently.
   useEffect(() => {
-    if (!hydrated) return;
+    if (!hydrated || completed) return;
     const storage = getSessionStorageSafely();
     const failed = !saveWizardDraft(storage, draft);
     const timer = window.setTimeout(() => {
       setDraftPersistenceFailed(failed);
     }, 0);
     return () => window.clearTimeout(timer);
-  }, [draft, hydrated]);
+  }, [draft, hydrated, completed]);
 
   // Prepare the two blank participant rows on first arrival at the participants step.
   useEffect(() => {
@@ -225,19 +271,26 @@ export function WizardShell() {
   }, [hasCooldown]);
 
   const handlePatch = useCallback((values: Partial<Omit<WizardState, 'currentStep'>>) => {
+    if (areWizardNavigationControlsLocked(completedRef.current, groupSaveInFlightRef.current))
+      return;
     let nextValues = values;
     if (
       values.organiserEmail !== undefined &&
       normalizeEmail(values.organiserEmail) !== normalizeEmail(draftRef.current.organiserEmail)
     ) {
-      setOtp(resetOtpAfterEmailChange);
+      setOtp(createInitialWizardOtpUiState());
       nextValues = { ...values, otpCode: '' };
     }
     dispatch({ type: 'patch', values: nextValues });
   }, []);
 
   const navigateToStep = useCallback((target: WizardStepIndex, revealErrors = false) => {
-    if (!isWizardStepIndex(target)) return;
+    if (
+      areWizardNavigationControlsLocked(completedRef.current, groupSaveInFlightRef.current) ||
+      !isWizardStepIndex(target)
+    ) {
+      return;
+    }
     dispatch({ type: 'go-to-step', step: target });
     setShowErrors(revealErrors);
     if (revealErrors) setErrorFocusNonce((value) => value + 1);
@@ -246,6 +299,9 @@ export function WizardShell() {
 
   const goToStep = useCallback(
     (target: number) => {
+      if (areWizardNavigationControlsLocked(completedRef.current, groupSaveInFlightRef.current)) {
+        return;
+      }
       if (!isWizardStepIndex(target) || target === draft.currentStep) return;
       if (target > draft.currentStep && !canReachWizardStep(draft, target)) {
         const blocker = firstIncompleteWizardStep(draft);
@@ -262,7 +318,12 @@ export function WizardShell() {
   );
 
   const goBack = useCallback(() => {
-    if (draft.currentStep === 0) return;
+    if (
+      areWizardNavigationControlsLocked(completedRef.current, groupSaveInFlightRef.current) ||
+      draft.currentStep === 0
+    ) {
+      return;
+    }
     const target = (draft.currentStep - 1) as WizardStepIndex;
     dispatch({ type: 'previous-step' });
     setShowErrors(false);
@@ -270,7 +331,12 @@ export function WizardShell() {
   }, [draft.currentStep]);
 
   const goContinue = useCallback(() => {
-    if (draft.currentStep >= WIZARD_STEPS.length - 1) return;
+    if (
+      areWizardNavigationControlsLocked(completedRef.current, groupSaveInFlightRef.current) ||
+      draft.currentStep >= WIZARD_STEPS.length - 1
+    ) {
+      return;
+    }
     const result = validateWizardStep(draft, draft.currentStep);
     if (!result.valid) {
       triggerValidationFocus();
@@ -283,7 +349,12 @@ export function WizardShell() {
   }, [draft, triggerValidationFocus]);
 
   const handleRequestOtp = useCallback(async () => {
-    if (otpRequestInFlightRef.current) return;
+    if (
+      areWizardNavigationControlsLocked(completedRef.current, groupSaveInFlightRef.current) ||
+      otpRequestInFlightRef.current
+    ) {
+      return;
+    }
     const emailValidation = validateWizardStep(draft, 7);
     if (!emailValidation.valid) {
       setOtp((previous) => ({
@@ -339,7 +410,12 @@ export function WizardShell() {
   }, [draft]);
 
   const handleVerifyOtp = useCallback(async () => {
-    if (otpVerifyInFlightRef.current) return;
+    if (
+      areWizardNavigationControlsLocked(completedRef.current, groupSaveInFlightRef.current) ||
+      otpVerifyInFlightRef.current
+    ) {
+      return;
+    }
     const emailValidation = validateWizardStep(draft, 7);
     if (!emailValidation.valid) {
       setOtp((previous) => ({
@@ -389,7 +465,9 @@ export function WizardShell() {
   }, [draft, triggerValidationFocus]);
 
   const handleCreateGroup = useCallback(async () => {
-    if (groupSaveInFlightRef.current) return;
+    if (areWizardNavigationControlsLocked(completedRef.current, groupSaveInFlightRef.current)) {
+      return;
+    }
     if (otp.verifyStatus !== 'verified') {
       setOtp((previous) => ({
         ...previous,
@@ -419,7 +497,7 @@ export function WizardShell() {
     }));
 
     try {
-      const result = await createWizardGroupMetadata(draft);
+      const result = await completeWizardGroup(draft);
       if (!result.ok) {
         if (result.status === 401) {
           setOtp((previous) => ({
@@ -438,16 +516,25 @@ export function WizardShell() {
         setOtp((previous) => ({
           ...previous,
           saveStatus: 'error',
-          saveMessage: result.message,
+          saveMessage: getCompletionFailureMessage(result),
         }));
         return;
       }
+
+      completedRef.current = true;
+      setDraftCleanupOutcome(clearWizardDraftForCompletion(getSessionStorageSafely()));
+      dispatch({ type: 'go-to-step', step: 8 });
+      window.history.replaceState(null, '', withStepParam(window.location.href, 8));
       setOtp((previous) => ({
         ...previous,
         saveStatus: 'saved',
         saveMessage: null,
-        savedGroup: { id: result.group.id, title: result.group.title },
       }));
+      setCompletion({
+        group: result.group,
+        participants: result.participants,
+        participantCount: result.participantCount,
+      });
     } finally {
       groupSaveInFlightRef.current = false;
     }
@@ -461,7 +548,7 @@ export function WizardShell() {
       onPatch: handlePatch,
     };
 
-    switch (currentStep) {
+    switch (displayedStep) {
       case 0:
         return <StepOrganiser {...commonProps} />;
       case 1:
@@ -484,6 +571,8 @@ export function WizardShell() {
             {...commonProps}
             onEditStep={(target) => goToStep(target)}
             otp={otp}
+            completion={completion}
+            draftCleanupWarning={getCompletionDraftWarning(draftCleanupOutcome)}
             onRequestOtp={() => {
               void handleRequestOtp();
             }}
@@ -501,22 +590,17 @@ export function WizardShell() {
 
   const saveIndicatorLabel = !hydrated
     ? 'Restoring your draft'
-    : draftPersistenceFailed
-      ? 'Auto-save unavailable — keep this tab open'
-      : 'Draft saved in this browser';
+    : completed
+      ? getCompletionDraftIndicator(draftCleanupOutcome)
+      : draftPersistenceFailed
+        ? 'Auto-save unavailable — keep this tab open'
+        : 'Draft saved in this browser';
 
   return (
     <main className="wizard-page min-h-screen px-4 py-5 sm:px-8 sm:py-8">
       <div className="wizard-frame mx-auto flex min-h-[calc(100vh-2.5rem)] w-full max-w-6xl flex-col sm:min-h-[calc(100vh-4rem)]">
         <header className="wizard-header flex items-center justify-between gap-4">
-          <Link className="brand-lockup" href="/" aria-label="Secret Santa Planner home">
-            <span className="brand-mark" aria-hidden="true">
-              <Gift size={20} strokeWidth={2.2} />
-            </span>
-            <span className="brand-name">
-              Merry<span>Meet</span>
-            </span>
-          </Link>
+          <WizardBrand locked={controlsLocked} />
           <div className="save-indicator" role="status">
             <span className="save-dot" aria-hidden="true" />
             {saveIndicatorLabel}
@@ -570,16 +654,16 @@ export function WizardShell() {
                 aria-label="Setup progress"
                 aria-valuemin={1}
                 aria-valuemax={WIZARD_STEPS.length}
-                aria-valuenow={currentStep + 1}
+                aria-valuenow={displayedStep + 1}
                 aria-valuetext={`${progressLabel}: ${step.title}. ${completedCount} of ${WIZARD_STEPS.length} steps complete.`}
               >
                 <div className="progress-fill" style={{ width: `${percentComplete}%` }} />
               </div>
               <nav className="step-nav" aria-label="Wizard steps">
                 {WIZARD_STEPS.map((item, index) => {
-                  const isCurrent = currentStep === index;
+                  const isCurrent = displayedStep === index;
                   const isComplete = !isCurrent && stepCompletion[index] === true;
-                  const isReachable = index <= currentStep || canReachWizardStep(draft, index);
+                  const isReachable = index <= displayedStep || canReachWizardStep(draft, index);
                   const isLocked = !isCurrent && !isReachable;
                   return (
                     <button
@@ -587,11 +671,26 @@ export function WizardShell() {
                       type="button"
                       className={`step-nav-item${isCurrent ? ' current' : ''}${isComplete ? ' complete' : ''}${isLocked ? ' locked' : ''}`}
                       aria-current={isCurrent ? 'step' : undefined}
-                      aria-disabled={isLocked || undefined}
+                      aria-disabled={controlsLocked || isLocked || undefined}
                       aria-label={`Step ${index + 1}: ${item.title}${
-                        isLocked ? ' (complete earlier steps first)' : ''
+                        completed
+                          ? ' (celebration created)'
+                          : completionInFlight
+                            ? ' (creating celebration)'
+                            : isLocked
+                              ? ' (complete earlier steps first)'
+                              : ''
                       }`}
-                      title={isLocked ? 'Complete the earlier steps first' : undefined}
+                      title={
+                        completed
+                          ? 'This celebration has been created'
+                          : completionInFlight
+                            ? 'Wait for celebration creation to finish'
+                            : isLocked
+                              ? 'Complete the earlier steps first'
+                              : undefined
+                      }
+                      disabled={controlsLocked}
                       onClick={() => goToStep(index)}
                     >
                       <span className="step-nav-dot" aria-hidden="true">
@@ -604,8 +703,15 @@ export function WizardShell() {
               </nav>
             </div>
 
+            {draftRecoveryBlocked ? (
+              <p className="verification-error wizard-recovery-warning" role="alert">
+                A previous celebration was already created from the saved draft in this tab, so that
+                draft was not restored. Check your existing celebration before creating another.
+              </p>
+            ) : null}
+
             <div className="step-content">
-              <div className="step-number">STEP {String(currentStep + 1).padStart(2, '0')}</div>
+              <div className="step-number">STEP {String(displayedStep + 1).padStart(2, '0')}</div>
               {renderStep()}
             </div>
 
@@ -614,7 +720,7 @@ export function WizardShell() {
                 className="back-button"
                 type="button"
                 onClick={goBack}
-                disabled={currentStep === 0}
+                disabled={controlsLocked || displayedStep === 0}
               >
                 <ArrowLeft size={17} aria-hidden="true" /> Back
               </button>
@@ -622,7 +728,7 @@ export function WizardShell() {
                 className="continue-button"
                 type="button"
                 onClick={goContinue}
-                disabled={currentStep === WIZARD_STEPS.length - 1}
+                disabled={controlsLocked || displayedStep === WIZARD_STEPS.length - 1}
               >
                 Continue <ArrowRight size={17} aria-hidden="true" />
               </button>

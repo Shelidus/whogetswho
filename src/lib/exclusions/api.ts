@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { getClientIp, isSameOriginRequest } from '@/lib/auth/csrf';
 import { consumeRateLimit, type RateLimitStore } from '@/lib/auth/rate-limit';
 import type { SessionUser } from '@/lib/auth/session';
+import { readBoundedJsonBody } from '@/lib/http/read-bounded-json';
 import {
   updateExclusionsSchema,
   uuidSchema,
@@ -36,70 +37,6 @@ export interface ExclusionApiDependencies {
   trustedProxyHops?: number;
   validationRateLimit?: ExclusionValidationRateLimitConfig;
   now?: () => Date;
-}
-
-type JsonBodyReadResult =
-  { status: 'ok'; value: unknown } | { status: 'too_large' } | { status: 'invalid' };
-
-async function readJsonBody(request: Request, maxBytes: number): Promise<JsonBodyReadResult> {
-  const contentLengthHeader = request.headers.get('content-length');
-  if (contentLengthHeader !== null) {
-    const trimmedContentLength = contentLengthHeader.trim();
-    if (/^\d+$/.test(trimmedContentLength) && Number(trimmedContentLength) > maxBytes) {
-      return { status: 'too_large' };
-    }
-  }
-
-  const body = request.body;
-  if (!body) {
-    return { status: 'invalid' };
-  }
-
-  const reader = body.getReader();
-  const chunks: Uint8Array[] = [];
-  let totalBytes = 0;
-  let tooLarge = false;
-
-  try {
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      if (!value || value.byteLength === 0) continue;
-      totalBytes += value.byteLength;
-      if (totalBytes > maxBytes) {
-        tooLarge = true;
-        await reader.cancel().catch(() => undefined);
-        break;
-      }
-      chunks.push(value);
-    }
-  } catch {
-    await reader.cancel().catch(() => undefined);
-    return { status: 'invalid' };
-  } finally {
-    reader.releaseLock();
-  }
-
-  if (tooLarge) return { status: 'too_large' };
-
-  const bytes = new Uint8Array(totalBytes);
-  let offset = 0;
-  for (const chunk of chunks) {
-    bytes.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-
-  let raw: string;
-  try {
-    raw = new TextDecoder().decode(bytes);
-  } catch {
-    return { status: 'invalid' };
-  }
-  try {
-    return { status: 'ok', value: JSON.parse(raw) as unknown };
-  } catch {
-    return { status: 'invalid' };
-  }
 }
 
 function jsonResponse(body: unknown, init: ResponseInit = {}) {
@@ -225,7 +162,7 @@ export function createExclusionApiHandlers(deps: ExclusionApiDependencies) {
           );
         }
 
-        const bodyResult = await readJsonBody(request, MAX_EXCLUSION_REQUEST_BYTES);
+        const bodyResult = await readBoundedJsonBody(request, MAX_EXCLUSION_REQUEST_BYTES);
         if (bodyResult.status === 'too_large') {
           return errorResponse(
             400,
@@ -271,7 +208,7 @@ export function createExclusionApiHandlers(deps: ExclusionApiDependencies) {
           return errorResponse(400, 'INVALID_GROUP_ID', 'Invalid group identifier.');
         }
 
-        const bodyResult = await readJsonBody(request, MAX_EXCLUSION_REQUEST_BYTES);
+        const bodyResult = await readBoundedJsonBody(request, MAX_EXCLUSION_REQUEST_BYTES);
         if (bodyResult.status === 'too_large') {
           return errorResponse(
             400,
