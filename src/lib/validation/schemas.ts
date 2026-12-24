@@ -17,6 +17,10 @@ export const MAX_EXCLUSION_RULES = 5000;
 export const PARTICIPANT_NAME_MAX_LENGTH = 32;
 export const GROUP_NAME_MAX_LENGTH = 64;
 export const MESSAGE_MAX_LENGTH = 2048;
+export const WISHLIST_TITLE_MAX_LENGTH = 80;
+export const WISHLIST_ITEM_TITLE_MAX_LENGTH = 160;
+export const WISHLIST_ITEM_NOTES_MAX_LENGTH = 500;
+export const MAX_WISHLIST_ITEMS_PER_LIST = 50;
 export const OTP_LENGTH = 6;
 /** Wishlist item price cap (₹5,00,000 in paise); group budgets use the lower cap below. */
 export const MAX_BUDGET_MINOR = 50_000_000;
@@ -670,14 +674,178 @@ export const groupRedrawSchema = z
   .strict();
 
 // ---------------------------------------------------------------------------
-// Wishlist Item Schema
+// Phase 5D: Reveal, Wishlist & Anonymous Gift Reservation Schemas
 // ---------------------------------------------------------------------------
-export const wishlistItemInputSchema = z.object({
-  title: z.string().trim().min(1, 'Enter a gift idea.').max(160),
-  url: safeHttpUrlSchema.nullable().optional(),
-  priceMinor: z.number().int().min(0).max(MAX_BUDGET_MINOR).nullable().optional(),
-  notes: z.string().trim().max(500).nullable().optional(),
-});
+export const assignmentRevealSchema = invitationTokenBodySchema;
+
+export const wishlistTitleSchema = z
+  .string()
+  .trim()
+  .min(1, 'Enter a wish list title.')
+  .max(
+    WISHLIST_TITLE_MAX_LENGTH,
+    `Wish list title must be ${WISHLIST_TITLE_MAX_LENGTH} characters or fewer.`,
+  );
+
+export const wishlistUpdateSchema = z
+  .object({
+    token: capabilityTokenSchema,
+    title: wishlistTitleSchema,
+  })
+  .strict();
+
+export const wishlistItemInputSchema = z
+  .object({
+    title: z
+      .string()
+      .trim()
+      .min(1, 'Enter a gift idea.')
+      .max(
+        WISHLIST_ITEM_TITLE_MAX_LENGTH,
+        `Gift idea must be ${WISHLIST_ITEM_TITLE_MAX_LENGTH} characters or fewer.`,
+      ),
+    url: safeHttpUrlSchema.nullable().optional(),
+    priceMinor: z.number().int().min(0).max(MAX_BUDGET_MINOR).nullable().optional(),
+    notes: z
+      .string()
+      .trim()
+      .max(
+        WISHLIST_ITEM_NOTES_MAX_LENGTH,
+        `Notes must be ${WISHLIST_ITEM_NOTES_MAX_LENGTH} characters or fewer.`,
+      )
+      .nullable()
+      .optional(),
+  })
+  .strict();
+
+export const wishlistItemCreateSchema = wishlistItemInputSchema
+  .extend({
+    token: capabilityTokenSchema,
+  })
+  .strict();
+
+export const wishlistItemUpdateSchema = z
+  .object({
+    token: capabilityTokenSchema,
+    itemId: uuidSchema,
+    title: wishlistItemInputSchema.shape.title.optional(),
+    url: wishlistItemInputSchema.shape.url,
+    priceMinor: wishlistItemInputSchema.shape.priceMinor,
+    notes: wishlistItemInputSchema.shape.notes,
+  })
+  .strict()
+  .refine(
+    (data) =>
+      data.title !== undefined ||
+      data.url !== undefined ||
+      data.priceMinor !== undefined ||
+      data.notes !== undefined,
+    { message: 'Provide at least one field to update.' },
+  );
+
+export const wishlistItemDeleteSchema = z
+  .object({
+    token: capabilityTokenSchema,
+    itemId: uuidSchema,
+  })
+  .strict();
+
+export const wishlistRecipientViewSchema = z
+  .object({
+    token: capabilityTokenSchema,
+    /** Required for `wishlist_only` groups to select another participant; omitted for `draw` groups. */
+    recipientParticipantId: uuidSchema.optional(),
+  })
+  .strict();
+
+export const giftReservationCreateSchema = z
+  .object({
+    token: capabilityTokenSchema,
+    itemId: uuidSchema,
+  })
+  .strict();
+
+export const giftReservationDeleteSchema = z
+  .object({
+    token: capabilityTokenSchema,
+    itemId: uuidSchema,
+  })
+  .strict();
+
+/**
+ * Safe owner-facing wishlist item projection.
+ * Privacy invariant: NEVER includes `isReserved`, `reservedByMe`, or `reservedByParticipantId`.
+ */
+export const ownerWishlistItemProjectionSchema = z
+  .object({
+    id: uuidSchema,
+    title: z.string(),
+    url: safeHttpUrlSchema.nullable(),
+    priceMinor: z.number().int().min(0).nullable(),
+    notes: z.string().nullable(),
+    sortOrder: z.number().int().min(0),
+    createdAt: z.string().datetime(),
+  })
+  .strict();
+
+export const ownerWishlistProjectionSchema = z
+  .object({
+    id: uuidSchema,
+    title: z.string(),
+    updatedAt: z.string().datetime(),
+    items: z.array(ownerWishlistItemProjectionSchema),
+  })
+  .strict();
+
+/**
+ * Safe giver-facing wishlist item projection.
+ * Privacy invariant: exposes only `isReserved` and `reservedByMe` booleans;
+ * NEVER exposes `reservedByParticipantId`.
+ */
+export const giverWishlistItemProjectionSchema = ownerWishlistItemProjectionSchema
+  .extend({
+    isReserved: z.boolean(),
+    reservedByMe: z.boolean(),
+  })
+  .strict();
+
+export const giverWishlistProjectionSchema = z
+  .object({
+    participantId: uuidSchema,
+    participantName: z.string(),
+    title: z.string(),
+    updatedAt: z.string().datetime(),
+    items: z.array(giverWishlistItemProjectionSchema),
+  })
+  .strict();
+
+export const assignmentRevealResponseSchema = z
+  .object({
+    revealedAt: z.string().datetime(),
+    recipient: z
+      .object({
+        id: uuidSchema,
+        name: z.string(),
+        wishlist: giverWishlistProjectionSchema,
+      })
+      .strict(),
+  })
+  .strict();
+
+export type AssignmentRevealInput = z.infer<typeof assignmentRevealSchema>;
+export type WishlistUpdateInput = z.infer<typeof wishlistUpdateSchema>;
+export type WishlistItemInput = z.infer<typeof wishlistItemInputSchema>;
+export type WishlistItemCreateInput = z.infer<typeof wishlistItemCreateSchema>;
+export type WishlistItemUpdateInput = z.infer<typeof wishlistItemUpdateSchema>;
+export type WishlistItemDeleteInput = z.infer<typeof wishlistItemDeleteSchema>;
+export type WishlistRecipientViewInput = z.infer<typeof wishlistRecipientViewSchema>;
+export type GiftReservationCreateInput = z.infer<typeof giftReservationCreateSchema>;
+export type GiftReservationDeleteInput = z.infer<typeof giftReservationDeleteSchema>;
+export type OwnerWishlistItemProjection = z.infer<typeof ownerWishlistItemProjectionSchema>;
+export type OwnerWishlistProjection = z.infer<typeof ownerWishlistProjectionSchema>;
+export type GiverWishlistItemProjection = z.infer<typeof giverWishlistItemProjectionSchema>;
+export type GiverWishlistProjection = z.infer<typeof giverWishlistProjectionSchema>;
+export type AssignmentRevealResponse = z.infer<typeof assignmentRevealResponseSchema>;
 
 // ---------------------------------------------------------------------------
 // Standard API Error Envelope

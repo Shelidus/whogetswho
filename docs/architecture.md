@@ -277,21 +277,20 @@ erDiagram
 | Existing | `POST` | `/api/invitation/resolve` | Public (RL, same-origin) | `{ token }` (from `/i#<token>` fragment, 2 KiB cap) | `200 { group, participant, canAccept }` — read-only lookup by HMAC token hash; `404 INVITATION_NOT_FOUND` if invalid/replaced; never reveals assignments |
 | Existing | `POST` | `/api/invitation/accept` | Public (RL, same-origin; optional session) | `{ token }` (2 KiB cap) | `200 { accepted: true, group, participant }` — idempotent (`pending` → `joined`, preserves `joined`/`opened_reveal`), optionally links `userId` if signed-in email matches; never reveals assignments or modifies `revealedAt` |
 
-### Private Assignment Reveal (Secret Boundary — Phase 5D, deferred)
-| Status | Method | Path | Auth | Request | Response / Notes |
-|---|---|---|---|---|---|
-| Proposed | `GET` | `/api/invite/:token` | Invite Token | — | `200 { group, participant, drawn: boolean, revealed: boolean, ownWishlist }` |
-| Proposed | `POST` | `/api/invite/:token/reveal` | Invite Token | — | `200 { assignedRecipient: { id, name, wishlistItems[] } }` — sets `revealed_at`, records `opened_reveal`, **never** exposes any other giver's match |
+### Private Assignment Reveal & Wish Lists (Phase 5D Contracts — 5D.1 Defined)
+> Canonical Phase 5D request/response contracts, privacy/authorization matrix, and schema review live in `docs/api-phase5d.md` and `src/lib/validation/schemas.ts`. Per M6 `/i#<token>` token-security decisions, all Phase 5D participant endpoints use `POST` JSON bodies (`{ token, ... }`) under `/api/invitation/*` rather than URL path `:token` segments. Implementation of routes and UI is deferred to Milestones 5D.2–5D.4.
 
-### Wish Lists & Anonymous Reservations
 | Status | Method | Path | Auth | Request | Response / Notes |
 |---|---|---|---|---|---|
-| Proposed | `GET` | `/api/invite/:token/wishlist` | Invite Token | — | `200 { wishlist, items[] }` (**strips** reservation data so owner cannot see who reserved!) |
-| Proposed | `POST` | `/api/invite/:token/wishlist/items` | Invite Token | `{ title, url?, priceMinor?, notes? }` | `201 { item }` (validates `http:`/`https:` scheme only to block `javascript:` XSS) |
-| Proposed | `PATCH` | `/api/invite/:token/wishlist/items/:itemId` | Invite Token (owner) | Partial fields | `200 { item }` |
-| Proposed | `DELETE` | `/api/invite/:token/wishlist/items/:itemId` | Invite Token (owner) | — | `204` |
-| Proposed | `POST` | `/api/invite/:token/reservations/:itemId` | Invite Token (non-owner) | `{}` | `201 { reserved: true }` (403 on own wishlist; 409 if already reserved) |
-| Proposed | `DELETE` | `/api/invite/:token/reservations/:itemId` | Invite Token (reserver) | — | `204` |
+| Proposed | `POST` | `/api/invitation/reveal` | Invite Token (`POST` JSON) | `{ token }` | `200 { revealedAt, recipient: { id, name, wishlist } }` — requires accepted invite + drawn group + `participatesInDraw`; idempotent (`revealedAt` preserved); **never** exposes other givers' matches or `reservedByParticipantId` |
+| Proposed | `POST` | `/api/invitation/wishlist/get` | Invite Token (`POST` JSON) | `{ token }` | `200 { wishlist }` — own wishlist; **strips** all reservation fields (`isReserved`, `reservedByMe`, `reservedByParticipantId`) |
+| Proposed | `POST` | `/api/invitation/wishlist/update` | Invite Token (`POST` JSON) | `{ token, title }` | `200 { wishlist }` — updates own wishlist title |
+| Proposed | `POST` | `/api/invitation/wishlist/items/add` | Invite Token (`POST` JSON) | `{ token, title, url?, priceMinor?, notes? }` | `201 { item }` (`http:`/`https:` URLs only; max 50 items) |
+| Proposed | `POST` | `/api/invitation/wishlist/items/update` | Invite Token (`POST` JSON) | `{ token, itemId, ... }` | `200 { item }` (owner-only) |
+| Proposed | `POST` | `/api/invitation/wishlist/items/delete` | Invite Token (`POST` JSON) | `{ token, itemId }` | `200 { deleted: true }` (owner-only) |
+| Proposed | `POST` | `/api/invitation/wishlist/recipient` | Invite Token (`POST` JSON) | `{ token, recipientParticipantId? }` | `200 { wishlist }` (`draw`: assigned recipient only; `wishlist_only`: other group member; exposes `isReserved`/`reservedByMe` only) |
+| Proposed | `POST` | `/api/invitation/reservations/create` | Invite Token (`POST` JSON) | `{ token, itemId }` | `201 { itemId, isReserved: true, reservedByMe: true }` (`403` on own wishlist; `409` if already reserved) |
+| Proposed | `POST` | `/api/invitation/reservations/delete` | Invite Token (`POST` JSON) | `{ token, itemId }` | `200 { itemId, isReserved: false, reservedByMe: false }` (reserver-only) |
 
 *(Optional Phase 2 endpoints are also proposed: `GET /api/groups/:groupId/reuse` for prior-year cloning, `POST /api/gifts/search` server-proxied catalog, `POST /api/helpdesk/question` rate-limited FAQ.)*
 

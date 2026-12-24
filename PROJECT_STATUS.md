@@ -172,7 +172,14 @@ All six research reports generated in `research/` (redacted, VERIFIED/INFERRED/U
     - Hardened `src/lib/db/index.ts` (`connectionTimeoutMillis: 10_000`, `closeDbPool()`) and `src/app/api/health/route.ts` (`Cache-Control: private, no-store`).
     - Added `docs/deployment.md` with env var checklist (names only), Neon pooling vs direct URL guidance, integration test setup, index recommendations, and manual-approval migration procedure.
     - **Verification status**: Static consistency, unit tests, `typecheck`, `lint`, `build`, and Prettier checks run and reported below; **live PostgreSQL integration & concurrency tests (`npm run test:integration`) and `drizzle-kit migrate` are NOT VERIFIED** in this environment because no PostgreSQL/Docker service or `TEST_DATABASE_URL` is available locally.
-- [ ] Phase 5D: Private assignment reveal, wish lists, anonymous gift reservations.
+- [ ] **Phase 5D: Private assignment reveal, wish lists, anonymous gift reservations** (in progress):
+  - [x] **Phase 5D.1 — Contracts, Privacy Rules & Schema Alignment** (2026-12-24):
+    - Added Phase 5D Zod input & safe projection schemas in `src/lib/validation/schemas.ts` (reusing `capabilityTokenSchema`, `uuidSchema`, `safeHttpUrlSchema`, `wishlistItemInputSchema`, `MAX_BUDGET_MINOR`).
+    - Documented full Phase 5D API contracts, role-based privacy/authorization matrix, and schema review in `docs/api-phase5d.md` and updated `docs/architecture.md` (aligning all Phase 5D routes on `/api/invitation/*` `POST` JSON bodies `{ token, ... }`).
+    - Confirmed no database migration is required (`wishlists`, `wishlist_items`, and `gift_reservations` already enforce required uniqueness, FK cascades, and check constraints; redraw reservation cleanup will run inside `redrawGroup`'s locked transaction in 5D.4).
+  - [ ] Phase 5D.2: Private assignment reveal (`POST /api/invitation/reveal` + `/i` UI).
+  - [ ] Phase 5D.3: Participant wishlist CRUD.
+  - [ ] Phase 5D.4: Anonymous gift reservations & redraw reservation cleanup.
 - [ ] Phase 5E: Security/accessibility QA & Vercel/Neon deployment.
 
 ### Current Verification Boundaries
