@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { isSameOriginRequest } from '@/lib/auth/csrf';
 import type { SessionUser } from '@/lib/auth/session';
+import { readBoundedJsonBody } from '@/lib/http/read-bounded-json';
 import {
   archiveGroup,
   createGroup,
@@ -15,6 +16,8 @@ import {
   uuidSchema,
   zodFieldErrors,
 } from '@/lib/validation/schemas';
+
+export const MAX_GROUP_REQUEST_BYTES = 16 * 1024;
 
 export interface GroupApiDependencies {
   store: GroupStore;
@@ -88,13 +91,14 @@ export function createGroupApiHandlers(deps: GroupApiDependencies) {
         const auth = await requireUser(request, true);
         if (auth instanceof Response) return auth;
 
-        let body: unknown;
-        try {
-          body = await request.json();
-        } catch {
+        const bodyResult = await readBoundedJsonBody(request, MAX_GROUP_REQUEST_BYTES);
+        if (bodyResult.status === 'too_large') {
+          return errorResponse(413, 'PAYLOAD_TOO_LARGE', 'Request payload is too large.');
+        }
+        if (bodyResult.status === 'invalid') {
           return errorResponse(400, 'INVALID_JSON', 'Request body must be valid JSON.');
         }
-        const parsed = managedGroupCreateSchema.safeParse(body);
+        const parsed = managedGroupCreateSchema.safeParse(bodyResult.value);
         if (!parsed.success) {
           return errorResponse(
             400,
@@ -114,10 +118,7 @@ export function createGroupApiHandlers(deps: GroupApiDependencies) {
           message: parsed.data.description ?? null,
           excludeMode: parsed.data.excludeMode,
         });
-        return jsonResponse(
-          { group: safeGroup(group), participantCount: 0 },
-          { status: 201 },
-        );
+        return jsonResponse({ group: safeGroup(group), participantCount: 0 }, { status: 201 });
       } catch (error) {
         return serviceErrorResponse(error);
       }
@@ -132,7 +133,11 @@ export function createGroupApiHandlers(deps: GroupApiDependencies) {
         const pageValue = url.searchParams.get('page') ?? '1';
         const limitValue = url.searchParams.get('limit') ?? '20';
         if (!/^\d+$/.test(pageValue) || !/^\d+$/.test(limitValue)) {
-          return errorResponse(400, 'VALIDATION_ERROR', 'Page and limit must be positive integers.');
+          return errorResponse(
+            400,
+            'VALIDATION_ERROR',
+            'Page and limit must be positive integers.',
+          );
         }
         const page = Number(pageValue);
         const limit = Number(limitValue);
@@ -144,7 +149,11 @@ export function createGroupApiHandlers(deps: GroupApiDependencies) {
           limit > 100 ||
           !Number.isSafeInteger((page - 1) * limit)
         ) {
-          return errorResponse(400, 'VALIDATION_ERROR', 'Page must be positive and limit must be between 1 and 100.');
+          return errorResponse(
+            400,
+            'VALIDATION_ERROR',
+            'Page must be positive and limit must be between 1 and 100.',
+          );
         }
 
         const result = await listGroups(deps.store, auth.id, { page, limit });
@@ -173,7 +182,8 @@ export function createGroupApiHandlers(deps: GroupApiDependencies) {
         const auth = await requireUser(request, false);
         if (auth instanceof Response) return auth;
         const parsedId = uuidSchema.safeParse(groupId);
-        if (!parsedId.success) return errorResponse(400, 'INVALID_GROUP_ID', 'Invalid group identifier.');
+        if (!parsedId.success)
+          return errorResponse(400, 'INVALID_GROUP_ID', 'Invalid group identifier.');
 
         const details = await getGroupDetails(deps.store, parsedId.data, auth.id);
         const participants = details.participants.map((participant) => ({
@@ -202,15 +212,17 @@ export function createGroupApiHandlers(deps: GroupApiDependencies) {
         const auth = await requireUser(request, true);
         if (auth instanceof Response) return auth;
         const parsedId = uuidSchema.safeParse(groupId);
-        if (!parsedId.success) return errorResponse(400, 'INVALID_GROUP_ID', 'Invalid group identifier.');
+        if (!parsedId.success)
+          return errorResponse(400, 'INVALID_GROUP_ID', 'Invalid group identifier.');
 
-        let body: unknown;
-        try {
-          body = await request.json();
-        } catch {
+        const bodyResult = await readBoundedJsonBody(request, MAX_GROUP_REQUEST_BYTES);
+        if (bodyResult.status === 'too_large') {
+          return errorResponse(413, 'PAYLOAD_TOO_LARGE', 'Request payload is too large.');
+        }
+        if (bodyResult.status === 'invalid') {
           return errorResponse(400, 'INVALID_JSON', 'Request body must be valid JSON.');
         }
-        const parsed = managedGroupUpdateSchema.safeParse(body);
+        const parsed = managedGroupUpdateSchema.safeParse(bodyResult.value);
         if (!parsed.success) {
           return errorResponse(
             400,
@@ -235,7 +247,8 @@ export function createGroupApiHandlers(deps: GroupApiDependencies) {
         const auth = await requireUser(request, true);
         if (auth instanceof Response) return auth;
         const parsedId = uuidSchema.safeParse(groupId);
-        if (!parsedId.success) return errorResponse(400, 'INVALID_GROUP_ID', 'Invalid group identifier.');
+        if (!parsedId.success)
+          return errorResponse(400, 'INVALID_GROUP_ID', 'Invalid group identifier.');
         const result = await archiveGroup(deps.store, parsedId.data, auth.id);
         return jsonResponse(result, { status: 200 });
       } catch (error) {

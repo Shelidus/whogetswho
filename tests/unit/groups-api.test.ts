@@ -458,4 +458,50 @@ describe('group management APIs', () => {
     expect(bodyText).toContain('INTERNAL_ERROR');
     expect(bodyText).not.toContain('database connection detail');
   });
+
+  it('rejects oversized group create and update payloads before reaching the store', async () => {
+    let storeCalled = false;
+    const memory = createMemoryGroupStore([makeGroup(GROUP_A, OWNER_ID)]);
+    const guardedStore = {
+      ...memory.store,
+      async createGroup(...args: Parameters<typeof memory.store.createGroup>) {
+        storeCalled = true;
+        return memory.store.createGroup(...args);
+      },
+      async updateOwnedEditableGroup(
+        ...args: Parameters<typeof memory.store.updateOwnedEditableGroup>
+      ) {
+        storeCalled = true;
+        return memory.store.updateOwnedEditableGroup(...args);
+      },
+    };
+    const handlers = makeHandlers(guardedStore);
+    const oversizedBody = {
+      title: 'Family Exchange',
+      occasion: 'Other',
+      padding: 'x'.repeat(17 * 1024),
+    };
+
+    const createRes = await handlers.create(
+      makeRequest('https://planner.example.test/api/groups', {
+        method: 'POST',
+        origin: 'https://planner.example.test',
+        body: oversizedBody,
+      }),
+    );
+    expect(createRes.status).toBe(413);
+    expect((await createRes.json()).error.code).toBe('PAYLOAD_TOO_LARGE');
+
+    const updateRes = await handlers.update(
+      makeRequest(`https://planner.example.test/api/groups/${GROUP_A}`, {
+        method: 'PATCH',
+        origin: 'https://planner.example.test',
+        body: oversizedBody,
+      }),
+      GROUP_A,
+    );
+    expect(updateRes.status).toBe(413);
+    expect((await updateRes.json()).error.code).toBe('PAYLOAD_TOO_LARGE');
+    expect(storeCalled).toBe(false);
+  });
 });

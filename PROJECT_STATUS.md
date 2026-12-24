@@ -195,7 +195,12 @@ All six research reports generated in `research/` (redacted, VERIFIED/INFERRED/U
     - Updated `redrawGroup` (`src/lib/groups/draw-drizzle-store.ts`) to atomically clear `gift_reservations` for the group inside the locked redraw transaction after feasibility and assignment generation succeed.
     - Extended `/i` UI (`src/components/invitations/wishlist-panel.tsx`, `src/components/invitations/invitation-acceptance.tsx`, `src/app/app.css`) with reserve/cancel controls and status badges on `RecipientWishlistView`.
     - Added unit tests (`tests/unit/reservations-api.test.ts`), updated `tests/unit/draw-store.test.ts`, and added PostgreSQL integration tests (`tests/integration/reservations.integration.test.ts`).
-- [ ] Phase 5E: Security/accessibility QA & Vercel/Neon deployment.
+- [ ] **Phase 5E: Security/accessibility QA & Vercel/Neon deployment** (in progress):
+  - [x] **Phase 5E.1 — Security Audit & Approved Remediations** (2026-12-24, uncommitted in working tree):
+    - Audited all 12 security domains across auth/OTP/sessions, group ownership, `/i#<token>` transport, reveal/wishlist/reservation privacy, draw/redraw locking, CSRF/proxy handling, validation/rate limiting, SQL safety, CSP/headers, logging/env, and `npm audit --omit=dev` (0 vulnerabilities).
+    - Remediated **MEDIUM-1**: replaced unbounded `request.json()` with `readBoundedJsonBody(..., 16 KiB)` in `src/lib/groups/api.ts` (`create`, `update`) and `src/lib/participants/api.ts` (`add`, `update`), verified by new unit tests in `tests/unit/groups-api.test.ts` and `tests/unit/participants-api.test.ts`.
+    - Remediated **LOW-1**: added production-only `Strict-Transport-Security: max-age=31536000; includeSubDomains` header in `next.config.ts`, verified by `tests/unit/next-config.test.ts`.
+    - Remaining low/informational items intentionally deferred per approved scope: **LOW-2** (optional per-user rate limit on authenticated organiser CRUD/draw) and **LOW-3** (`400` vs `413` status consistency for `too_large` across older routes).
 
 ### Current Verification Boundaries
 

@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { isSameOriginRequest } from '@/lib/auth/csrf';
 import type { SessionUser } from '@/lib/auth/session';
+import { readBoundedJsonBody } from '@/lib/http/read-bounded-json';
 import {
   participantCreateSchema,
   participantUpdateSchema,
@@ -20,6 +21,8 @@ import {
   type ParticipantServiceErrorCode,
   type ParticipantStore,
 } from './types';
+
+export const MAX_PARTICIPANT_REQUEST_BYTES = 16 * 1024;
 
 export interface ParticipantApiDependencies {
   store: ParticipantStore;
@@ -129,13 +132,14 @@ export function createParticipantApiHandlers(deps: ParticipantApiDependencies) {
           return errorResponse(400, 'INVALID_GROUP_ID', 'Invalid group identifier.');
         }
 
-        let body: unknown;
-        try {
-          body = await request.json();
-        } catch {
+        const bodyResult = await readBoundedJsonBody(request, MAX_PARTICIPANT_REQUEST_BYTES);
+        if (bodyResult.status === 'too_large') {
+          return errorResponse(413, 'PAYLOAD_TOO_LARGE', 'Request payload is too large.');
+        }
+        if (bodyResult.status === 'invalid') {
           return errorResponse(400, 'INVALID_JSON', 'Request body must be valid JSON.');
         }
-        const parsed = participantCreateSchema.safeParse(body);
+        const parsed = participantCreateSchema.safeParse(bodyResult.value);
         if (!parsed.success) {
           return errorResponse(
             400,
@@ -171,13 +175,14 @@ export function createParticipantApiHandlers(deps: ParticipantApiDependencies) {
           return errorResponse(400, 'INVALID_PARTICIPANT_ID', 'Invalid participant identifier.');
         }
 
-        let body: unknown;
-        try {
-          body = await request.json();
-        } catch {
+        const bodyResult = await readBoundedJsonBody(request, MAX_PARTICIPANT_REQUEST_BYTES);
+        if (bodyResult.status === 'too_large') {
+          return errorResponse(413, 'PAYLOAD_TOO_LARGE', 'Request payload is too large.');
+        }
+        if (bodyResult.status === 'invalid') {
           return errorResponse(400, 'INVALID_JSON', 'Request body must be valid JSON.');
         }
-        const parsed = participantUpdateSchema.safeParse(body);
+        const parsed = participantUpdateSchema.safeParse(bodyResult.value);
         if (!parsed.success) {
           return errorResponse(
             400,

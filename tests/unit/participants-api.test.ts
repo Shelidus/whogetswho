@@ -1186,4 +1186,46 @@ describe('participant management APIs', () => {
     }
     expect(transactionCount).toBe(4);
   });
+
+  it('rejects oversized participant add and update payloads before reaching the store', async () => {
+    let storeCalled = false;
+    const memory = createMemoryParticipantStore();
+    const guardedStore = {
+      ...memory.store,
+      async createParticipant(...args: Parameters<typeof memory.store.createParticipant>) {
+        storeCalled = true;
+        return memory.store.createParticipant(...args);
+      },
+      async updateParticipant(...args: Parameters<typeof memory.store.updateParticipant>) {
+        storeCalled = true;
+        return memory.store.updateParticipant(...args);
+      },
+    };
+    const handlers = makeHandlers(guardedStore);
+    const oversizedBody = { name: 'Alice', padding: 'x'.repeat(17 * 1024) };
+
+    const addRes = await handlers.create(
+      makeRequest(participantsUrl(GROUP_A), {
+        method: 'POST',
+        origin: APP_ORIGIN,
+        body: oversizedBody,
+      }),
+      GROUP_A,
+    );
+    expect(addRes.status).toBe(413);
+    expect((await addRes.json()).error.code).toBe('PAYLOAD_TOO_LARGE');
+
+    const updateRes = await handlers.update(
+      makeRequest(participantUrl(GROUP_A, MISSING_ID), {
+        method: 'PATCH',
+        origin: APP_ORIGIN,
+        body: oversizedBody,
+      }),
+      GROUP_A,
+      MISSING_ID,
+    );
+    expect(updateRes.status).toBe(413);
+    expect((await updateRes.json()).error.code).toBe('PAYLOAD_TOO_LARGE');
+    expect(storeCalled).toBe(false);
+  });
 });
