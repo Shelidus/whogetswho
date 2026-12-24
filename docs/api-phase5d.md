@@ -1,6 +1,6 @@
 # Phase 5D Contracts — Private Assignment Reveal, Wishlists & Anonymous Gift Reservations
 
-> **Status (Phase 5D.2):** `POST /api/invitation/reveal` and the `/i` private reveal UI are **implemented** (`src/lib/invitations/reveal-*`, `src/app/api/invitation/reveal/route.ts`, `src/components/invitations/invitation-acceptance.tsx`). Wishlist CRUD (`5D.3`) and anonymous gift reservations (`5D.4`) remain **proposed** and are not implemented yet.
+> **Status (Phase 5D.3):** `POST /api/invitation/reveal` (5D.2) and the participant wishlist endpoints (`POST /api/invitation/wishlist/{get,update,items/add,items/update,items/delete,recipient,peers}`) plus `/i` wishlist UI (5D.3) are **implemented** (`src/lib/wishlists/*`, `src/app/api/invitation/wishlist/*`, `src/components/invitations/wishlist-panel.tsx`, `src/components/invitations/invitation-acceptance.tsx`). Anonymous gift reservations (`5D.4`) remain **proposed** and are not implemented yet.
 
 ---
 
@@ -126,18 +126,23 @@ Shared Zod schemas live in `src/lib/validation/schemas.ts`.
   - **Preconditions**: Same as update. Cascades any `gift_reservations` row via FK.
   - **Response (`200`)**: `{ deleted: true }`.
 
-### D. Authorised Recipient Wishlist View (`POST /api/invitation/wishlist/recipient`)
-- **Request**: `wishlistRecipientViewSchema` — strict `{ token, recipientParticipantId? }`.
-- **Authorization**:
-  - `participant.inviteStatus !== 'pending'` → `409 INVITATION_NOT_ACCEPTED`.
-  - In `draw` groups:
-    - `group.status !== 'drawn'` → `409 GROUP_NOT_DRAWN`.
-    - `!participant.participatesInDraw` → `409 PARTICIPANT_NOT_IN_DRAW`.
-    - Must match caller's assigned `receiverId` (`recipientParticipantId` if provided must equal `receiverId`, else `403 FORBIDDEN_WISHLIST_ACCESS`).
-  - In `wishlist_only` groups:
-    - `recipientParticipantId` is required (`400 VALIDATION_ERROR` if omitted).
-    - Target must be another participant in the **same `groupId`** (`target.id !== participant.id`, else `400`/`403`; missing/foreign → `404 PARTICIPANT_NOT_FOUND`).
-- **Response (`200`)**: `{ wishlist: GiverWishlistProjection }` (`isReserved` & `reservedByMe` only; **never** `reservedByParticipantId`).
+### D. Authorised Recipient Wishlist View & Peer Listing (`POST /api/invitation/wishlist/recipient`, `POST /api/invitation/wishlist/peers`)
+- **`POST /api/invitation/wishlist/recipient`**
+  - **Request**: `wishlistRecipientViewSchema` — strict `{ token, recipientParticipantId? }`.
+  - **Authorization**:
+    - `participant.inviteStatus !== 'pending'` → `409 INVITATION_NOT_ACCEPTED`.
+    - In `draw` groups:
+      - `group.status !== 'drawn'` (and not archived after draw) → `409 GROUP_NOT_DRAWN`.
+      - `!participant.participatesInDraw` → `403 PARTICIPANT_NOT_IN_DRAW`.
+      - Must match caller's assigned `receiverId` for the current `drawRound` (`recipientParticipantId` if provided must equal `receiverId`, else `403 FORBIDDEN_RECIPIENT`).
+    - In `wishlist_only` groups:
+      - `recipientParticipantId` is required (`400 RECIPIENT_REQUIRED` if omitted).
+      - Target must be another participant in the **same `groupId`** (`target.id !== participant.id`, else `403 FORBIDDEN_RECIPIENT`).
+  - **Response (`200`)**: `{ wishlist: GiverWishlistProjection }` (in 5D.3, `isReserved: false` and `reservedByMe: false` without querying `gift_reservations`; **never** exposes `reservedByParticipantId` or participant emails).
+- **`POST /api/invitation/wishlist/peers`**
+  - **Request**: `invitationTokenBodySchema` — strict `{ token }`.
+  - **Authorization**: `participant.inviteStatus !== 'pending'` (`409 INVITATION_NOT_ACCEPTED`); `group.type === 'wishlist_only'` (`409 UNSUPPORTED_GROUP_MODE` for `draw` groups).
+  - **Response (`200`)**: `{ peers: Array<{ id, name }> }` (other participants in the same `groupId`, no emails or token hashes).
 
 ### E. Anonymous Gift Reservation & Cancellation
 - **`POST /api/invitation/reservations/create`**

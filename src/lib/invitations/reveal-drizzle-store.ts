@@ -2,6 +2,7 @@ import { and, eq } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { getDb } from '@/lib/db';
 import { assignments, groups, participants } from '@/lib/db/schema';
+import { loadGiverWishlistProjectionInTx } from '@/lib/wishlists/drizzle-store';
 import type { RevealOutcome, RevealStore } from './reveal-types';
 
 const recipientParticipants = alias(participants, 'recipient_participants');
@@ -104,6 +105,16 @@ export function createDrizzleRevealStore(db = getDb()): RevealStore {
         }
 
         const isoRevealedAt = effectiveRevealedAt.toISOString();
+        const wishlist = await loadGiverWishlistProjectionInTx(
+          tx,
+          {
+            groupId: group.id,
+            participantId: recipient.recipientId,
+            participantName: recipient.recipientName,
+          },
+          effectiveRevealedAt,
+        );
+
         return {
           status: 'revealed' as const,
           data: {
@@ -111,13 +122,7 @@ export function createDrizzleRevealStore(db = getDb()): RevealStore {
             recipient: {
               id: recipient.recipientId,
               name: recipient.recipientName,
-              wishlist: {
-                participantId: recipient.recipientId,
-                participantName: recipient.recipientName,
-                title: 'My wish list',
-                updatedAt: isoRevealedAt,
-                items: [],
-              },
+              wishlist,
             },
           },
         };

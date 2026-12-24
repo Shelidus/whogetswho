@@ -1,6 +1,6 @@
 # Deployment Readiness & Database Integration Guide
 
-> **Status (Phase 5C.1):** Static migration/schema consistency (`0000`–`0004`), connection pooling/health hardening, and the real PostgreSQL integration & concurrency test suite are implemented. Live PostgreSQL execution (`npm run test:integration` and `drizzle-kit migrate`) remains **NOT VERIFIED** in this environment because no local PostgreSQL/Docker or `TEST_DATABASE_URL` is configured here.
+> **Status (Phase 5D.3):** Static migration/schema consistency (`0000`–`0004`), connection pooling/health hardening, and the real PostgreSQL integration & concurrency test suite are implemented and verified against the disposable Neon test database (`npm run test:integration`: `24/24` passed across `7` test files, including `6/6` wishlist integration tests in `tests/integration/wishlists.integration.test.ts`). Production database migrations remain unapplied until explicit deployment approval.
 
 ---
 

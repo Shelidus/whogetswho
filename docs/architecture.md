@@ -283,12 +283,13 @@ erDiagram
 | Status | Method | Path | Auth | Request | Response / Notes |
 |---|---|---|---|---|---|
 | Existing | `POST` | `/api/invitation/reveal` | Invite Token (`POST` JSON) | `{ token }` | `200 { revealedAt, recipient: { id, name, wishlist } }` — requires accepted invite + drawn group + `participatesInDraw`; idempotent (`revealedAt` preserved); **never** exposes other givers' matches or `reservedByParticipantId` |
-| Proposed | `POST` | `/api/invitation/wishlist/get` | Invite Token (`POST` JSON) | `{ token }` | `200 { wishlist }` — own wishlist; **strips** all reservation fields (`isReserved`, `reservedByMe`, `reservedByParticipantId`) |
-| Proposed | `POST` | `/api/invitation/wishlist/update` | Invite Token (`POST` JSON) | `{ token, title }` | `200 { wishlist }` — updates own wishlist title |
-| Proposed | `POST` | `/api/invitation/wishlist/items/add` | Invite Token (`POST` JSON) | `{ token, title, url?, priceMinor?, notes? }` | `201 { item }` (`http:`/`https:` URLs only; max 50 items) |
-| Proposed | `POST` | `/api/invitation/wishlist/items/update` | Invite Token (`POST` JSON) | `{ token, itemId, ... }` | `200 { item }` (owner-only) |
-| Proposed | `POST` | `/api/invitation/wishlist/items/delete` | Invite Token (`POST` JSON) | `{ token, itemId }` | `200 { deleted: true }` (owner-only) |
-| Proposed | `POST` | `/api/invitation/wishlist/recipient` | Invite Token (`POST` JSON) | `{ token, recipientParticipantId? }` | `200 { wishlist }` (`draw`: assigned recipient only; `wishlist_only`: other group member; exposes `isReserved`/`reservedByMe` only) |
+| Existing | `POST` | `/api/invitation/wishlist/get` | Invite Token (`POST` JSON) | `{ token }` | `200 { wishlist }` — own wishlist (lazy-created if missing); **strips** all reservation fields (`isReserved`, `reservedByMe`, `reservedByParticipantId`) |
+| Existing | `POST` | `/api/invitation/wishlist/update` | Invite Token (`POST` JSON) | `{ token, title }` | `200 { wishlist }` — updates own wishlist title (`409` if archived) |
+| Existing | `POST` | `/api/invitation/wishlist/items/add` | Invite Token (`POST` JSON) | `{ token, title, url?, priceMinor?, notes? }` | `201 { wishlist, item }` (`http:`/`https:` URLs only; max 50 items enforced transactionally) |
+| Existing | `POST` | `/api/invitation/wishlist/items/update` | Invite Token (`POST` JSON) | `{ token, itemId, ... }` | `200 { wishlist, item }` (owner-only) |
+| Existing | `POST` | `/api/invitation/wishlist/items/delete` | Invite Token (`POST` JSON) | `{ token, itemId }` | `200 { wishlist }` (owner-only) |
+| Existing | `POST` | `/api/invitation/wishlist/recipient` | Invite Token (`POST` JSON) | `{ token, recipientParticipantId? }` | `200 { wishlist }` (`draw`: assigned recipient only; `wishlist_only`: other group member; reservation status deferred to 5D.4) |
+| Existing | `POST` | `/api/invitation/wishlist/peers` | Invite Token (`POST` JSON) | `{ token }` | `200 { peers: [{ id, name }] }` (`wishlist_only` groups only; accepted invite required) |
 | Proposed | `POST` | `/api/invitation/reservations/create` | Invite Token (`POST` JSON) | `{ token, itemId }` | `201 { itemId, isReserved: true, reservedByMe: true }` (`403` on own wishlist; `409` if already reserved) |
 | Proposed | `POST` | `/api/invitation/reservations/delete` | Invite Token (`POST` JSON) | `{ token, itemId }` | `200 { itemId, isReserved: false, reservedByMe: false }` (reserver-only) |
 

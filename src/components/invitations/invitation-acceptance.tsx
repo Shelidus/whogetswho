@@ -4,6 +4,11 @@ import { AlertTriangle, Check, Gift, Mail, RefreshCw, ShieldCheck } from 'lucide
 import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppHeader } from '@/components/app-header';
+import {
+  OwnWishlistSection,
+  RecipientWishlistView,
+  WishlistOnlyBrowser,
+} from '@/components/invitations/wishlist-panel';
 import { ApiClientError, getErrorMessage, requestJson } from '@/lib/api-client';
 import { extractInviteTokenFromHash, stripInviteFragmentFromUrl } from '@/lib/invitations/fragment';
 import type { InvitationGroupSummary, InvitationParticipantSummary } from '@/lib/invitations/types';
@@ -86,9 +91,11 @@ export function InvitationAcceptance() {
   const [acceptError, setAcceptError] = useState<string | null>(null);
   const [revealing, setRevealing] = useState(false);
   const [revealError, setRevealError] = useState<string | null>(null);
+  const [activeToken, setActiveToken] = useState<string | null>(null);
   const [revealed, setRevealed] = useState<AssignmentRevealResponse | null>(null);
 
   const resolveToken = useCallback(async (rawToken: string | null) => {
+    setActiveToken(rawToken);
     if (!rawToken) {
       setInvite(null);
       setLoadError(null);
@@ -255,6 +262,10 @@ export function InvitationAcceptance() {
           {revealedTime ? (
             <p className="invite-reveal-meta">First revealed {revealedTime}</p>
           ) : null}
+          <RecipientWishlistView
+            wishlist={revealed.recipient.wishlist}
+            currency={currentInvite.group.currency}
+          />
         </div>
       );
     }
@@ -359,11 +370,23 @@ export function InvitationAcceptance() {
         </p>
         <InvitationSummary group={invite.group} participantName={invite.participant.name} />
         {renderRevealSection(invite)}
+        {activeToken ? (
+          <>
+            <OwnWishlistSection
+              token={activeToken}
+              isArchived={invite.group.status === 'archived'}
+              currency={invite.group.currency}
+            />
+            {invite.group.type === 'wishlist_only' ? (
+              <WishlistOnlyBrowser token={activeToken} currency={invite.group.currency} />
+            ) : null}
+          </>
+        ) : null}
         <p className="invite-privacy-note">
           <ShieldCheck size={15} aria-hidden="true" />
           {revealed
             ? 'Only you can see your match. The organiser never sees who drew whom.'
-            : 'This page never shows secret draw assignments or wish lists.'}
+            : 'Only you can see your match or your wish list.'}
         </p>
         <div className="invite-actions">
           <Link className="app-button app-button-secondary" href="/">
@@ -426,11 +449,23 @@ export function InvitationAcceptance() {
           </p>
           <InvitationSummary group={invite.group} participantName={invite.participant.name} />
           {renderRevealSection(invite)}
+          {activeToken ? (
+            <>
+              <OwnWishlistSection
+                token={activeToken}
+                isArchived={invite.group.status === 'archived'}
+                currency={invite.group.currency}
+              />
+              {invite.group.type === 'wishlist_only' ? (
+                <WishlistOnlyBrowser token={activeToken} currency={invite.group.currency} />
+              ) : null}
+            </>
+          ) : null}
           <p className="invite-privacy-note">
             <ShieldCheck size={15} aria-hidden="true" />
             {revealed
               ? 'Only you can see your match. The organiser never sees who drew whom.'
-              : 'This page never shows secret draw assignments or wish lists.'}
+              : 'Only you can see your match or your wish list.'}
           </p>
           <div className="invite-actions">
             <Link className="app-button app-button-secondary" href="/">
