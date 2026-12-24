@@ -1,7 +1,7 @@
 'use client';
 
 import { Check, Mail, Pencil, Plus, RefreshCw, Trash2, X } from 'lucide-react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import {
   ApiClientError,
   getErrorMessage,
@@ -62,6 +62,7 @@ export function ParticipantsCard({
   onLinkCleared,
   onRefreshGroup,
 }: ParticipantsCardProps) {
+  const confirmTriggerRefs = useRef<Map<string, HTMLButtonElement | null>>(new Map());
   const canEditRoster = group.status === 'draft' || group.status === 'open';
   const canManageLinks = group.status !== 'archived';
 
@@ -334,15 +335,30 @@ export function ParticipantsCard({
     }
   }
 
+  function cancelConfirm(participantId: string, action: 'rotate' | 'send' | 'remove') {
+    setConfirm(null);
+    const key = `${participantId}:${action}`;
+    requestAnimationFrame(() => confirmTriggerRefs.current.get(key)?.focus());
+  }
+
   function renderConfirm(participant: ConsoleParticipant) {
     if (!confirm || confirm.participantId !== participant.id) return null;
     const isPending =
-      pendingAction?.participantId === participant.id &&
-      pendingAction.action === confirm.action;
+      pendingAction?.participantId === participant.id && pendingAction.action === confirm.action;
 
     if (confirm.action === 'rotate') {
       return (
-        <div className="console-confirm console-confirm-warning" role="group">
+        <div
+          className="console-confirm console-confirm-warning"
+          role="group"
+          aria-label={`Confirm creating a new link for ${participant.name}`}
+          onKeyDown={(event) => {
+            if (event.key === 'Escape' && !isPending) {
+              event.preventDefault();
+              cancelConfirm(participant.id, 'rotate');
+            }
+          }}
+        >
           <p>
             Create a new invitation link for <strong>{participant.name}</strong>? Their previous
             link stops working immediately. The new link is shown only in this tab&apos;s memory.
@@ -360,7 +376,7 @@ export function ParticipantsCard({
             <button
               type="button"
               className="app-button app-button-secondary app-button-sm"
-              onClick={() => setConfirm(null)}
+              onClick={() => cancelConfirm(participant.id, 'rotate')}
               disabled={isPending}
             >
               <X size={14} aria-hidden="true" />
@@ -373,7 +389,17 @@ export function ParticipantsCard({
 
     if (confirm.action === 'send') {
       return (
-        <div className="console-confirm console-confirm-warning" role="group">
+        <div
+          className="console-confirm console-confirm-warning"
+          role="group"
+          aria-label={`Confirm sending invitation email to ${participant.name}`}
+          onKeyDown={(event) => {
+            if (event.key === 'Escape' && !isPending) {
+              event.preventDefault();
+              cancelConfirm(participant.id, 'send');
+            }
+          }}
+        >
           <p>
             Send an invitation email to <strong>{participant.name}</strong>? This creates a
             brand-new private link and emails it. Their previous link stops working immediately,
@@ -392,7 +418,7 @@ export function ParticipantsCard({
             <button
               type="button"
               className="app-button app-button-secondary app-button-sm"
-              onClick={() => setConfirm(null)}
+              onClick={() => cancelConfirm(participant.id, 'send')}
               disabled={isPending}
             >
               <X size={14} aria-hidden="true" />
@@ -404,7 +430,17 @@ export function ParticipantsCard({
     }
 
     return (
-      <div className="console-confirm console-confirm-danger" role="group">
+      <div
+        className="console-confirm console-confirm-danger"
+        role="group"
+        aria-label={`Confirm removing ${participant.name}`}
+        onKeyDown={(event) => {
+          if (event.key === 'Escape' && !isPending) {
+            event.preventDefault();
+            cancelConfirm(participant.id, 'remove');
+          }
+        }}
+      >
         <p>
           Remove <strong>{participant.name}</strong> from this celebration? Their invitation link
           stops working and this cannot be undone.
@@ -422,7 +458,7 @@ export function ParticipantsCard({
           <button
             type="button"
             className="app-button app-button-secondary app-button-sm"
-            onClick={() => setConfirm(null)}
+            onClick={() => cancelConfirm(participant.id, 'remove')}
             disabled={isPending}
           >
             <X size={14} aria-hidden="true" />
@@ -465,9 +501,7 @@ export function ParticipantsCard({
           }`}
           role={feedback.tone === 'success' ? 'status' : 'alert'}
         >
-          {feedback.tone === 'success' ? (
-            <Check size={16} aria-hidden="true" />
-          ) : null}
+          {feedback.tone === 'success' ? <Check size={16} aria-hidden="true" /> : null}
           <span>{feedback.message}</span>
         </div>
       ) : null}
@@ -511,9 +545,7 @@ export function ParticipantsCard({
                 aria-invalid={addFieldErrors.name ? true : undefined}
               />
               {addFieldErrors.name ? (
-                <p className="app-error-text">
-                  {getFieldErrorMessage(addFieldErrors, 'name')}
-                </p>
+                <p className="app-error-text">{getFieldErrorMessage(addFieldErrors, 'name')}</p>
               ) : null}
             </div>
             <div className="app-field">
@@ -535,9 +567,7 @@ export function ParticipantsCard({
                 aria-invalid={addFieldErrors.email ? true : undefined}
               />
               {addFieldErrors.email ? (
-                <p className="app-error-text">
-                  {getFieldErrorMessage(addFieldErrors, 'email')}
-                </p>
+                <p className="app-error-text">{getFieldErrorMessage(addFieldErrors, 'email')}</p>
               ) : null}
             </div>
           </div>
@@ -701,9 +731,7 @@ export function ParticipantsCard({
                         <span className={`invite-badge invite-${participant.inviteStatus}`}>
                           {formatInviteStatusLabel(participant.inviteStatus)}
                         </span>
-                        <span
-                          className={`email-status${participant.hasEmail ? ' has-email' : ''}`}
-                        >
+                        <span className={`email-status${participant.hasEmail ? ' has-email' : ''}`}>
                           {participant.hasEmail ? 'Email on file' : 'No email on file'}
                         </span>
                       </div>
@@ -723,6 +751,9 @@ export function ParticipantsCard({
                         ) : null}
                         {canManageLinks ? (
                           <button
+                            ref={(el) => {
+                              confirmTriggerRefs.current.set(`${participant.id}:rotate`, el);
+                            }}
                             type="button"
                             className="app-button app-button-secondary app-button-sm"
                             onClick={() => {
@@ -737,6 +768,9 @@ export function ParticipantsCard({
                         ) : null}
                         {canManageLinks && participant.hasEmail ? (
                           <button
+                            ref={(el) => {
+                              confirmTriggerRefs.current.set(`${participant.id}:send`, el);
+                            }}
                             type="button"
                             className="app-button app-button-secondary app-button-sm"
                             onClick={() => {
@@ -751,6 +785,9 @@ export function ParticipantsCard({
                         ) : null}
                         {canEditRoster && !participant.isOrganiser ? (
                           <button
+                            ref={(el) => {
+                              confirmTriggerRefs.current.set(`${participant.id}:remove`, el);
+                            }}
                             type="button"
                             className="app-button app-button-ghost app-button-sm participant-remove"
                             onClick={() => {

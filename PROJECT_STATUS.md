@@ -201,6 +201,13 @@ All six research reports generated in `research/` (redacted, VERIFIED/INFERRED/U
     - Remediated **MEDIUM-1**: replaced unbounded `request.json()` with `readBoundedJsonBody(..., 16 KiB)` in `src/lib/groups/api.ts` (`create`, `update`) and `src/lib/participants/api.ts` (`add`, `update`), verified by new unit tests in `tests/unit/groups-api.test.ts` and `tests/unit/participants-api.test.ts`.
     - Remediated **LOW-1**: added production-only `Strict-Transport-Security: max-age=31536000; includeSubDomains` header in `next.config.ts`, verified by `tests/unit/next-config.test.ts`.
     - Remaining low/informational items intentionally deferred per approved scope: **LOW-2** (optional per-user rate limit on authenticated organiser CRUD/draw) and **LOW-3** (`400` vs `413` status consistency for `too_large` across older routes).
+  - [x] **Phase 5E.2 — Accessibility Audit & WCAG 2.2 Level AA Remediation** (2026-12-24, uncommitted in working tree):
+    - Remediated **MEDIUM-1**: added global `.skip-link` (`Skip to main content`) as the first focusable element in `src/app/layout.tsx` + `src/app/globals.css`, targeting `id="main-content" tabIndex={-1}` on `<main>` across `/`, `/sign-in`, `/create`, `/dashboard`, `/groups/[id]`, and `/i`.
+    - Remediated **MEDIUM-2**: applied `.app-input` and `.app-textarea` styling (with visible `2px` focus rings) to all wishlist title and item inputs/textareas in `src/components/invitations/wishlist-panel.tsx`.
+    - Remediated **MEDIUM-3**: replaced `#6e7a73` (`4.40:1`) and `#6b7972` (`4.49:1`) in `src/app/create/wizard.css` with `var(--wizard-muted)` (`#5f6f67`, `5.22:1` on `#fffdf9`).
+    - Remediated **LOW-1**: added descriptive `aria-label`, `Escape` key cancellation, and trigger-button focus restoration to inline `role="group"` confirmations in `archive-card.tsx`, `draw-card.tsx`, and `participants-card.tsx`.
+    - Remediated **LOW-2**: added `@axe-core/playwright` WCAG 2.2 AA scans and keyboard-navigation E2E tests in `tests/e2e/accessibility.spec.ts` (and fixed WCAG 2.5.3 Label in Name mismatches surfaced on `/create` in `wizard-shell.tsx` and `wizard-brand.tsx`). `PLAYWRIGHT_BASE_URL=http://localhost:3000 npm run test:e2e`: `18 passed, 4 skipped, 0 failed` across desktop & mobile Chromium (authenticated `/dashboard` and `/groups/[id]` E2E tests remain skipped without `PLAYWRIGHT_TEST_SESSION_COOKIE` backed by a migrated DB).
+    - Remediated **LOW-3**: replaced `role="list"` on `WishlistOnlyBrowser` peer buttons in `wishlist-panel.tsx` with `role="group" aria-label="Participants"` and `aria-pressed`.
 
 ### Current Verification Boundaries
 

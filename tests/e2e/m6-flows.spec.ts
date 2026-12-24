@@ -137,6 +137,21 @@ test.describe('M6.5 — Sign-in, unauthenticated guards & invitation flows', () 
       });
     });
 
+    await page.route('**/api/invitation/wishlist/get', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          wishlist: {
+            id: '33333333-3333-4333-8333-333333333333',
+            title: 'My wish list',
+            updatedAt: '2026-12-24T10:00:00.000Z',
+            items: [],
+          },
+        }),
+      });
+    });
+
     await page.goto(`/i#${SAMPLE_INVITE_TOKEN}`);
 
     await expect(page.getByRole('heading', { name: 'Join Winter Gift Exchange' })).toBeVisible();
@@ -154,9 +169,7 @@ test.describe('M6.5 — Sign-in, unauthenticated guards & invitation flows', () 
     expect(acceptBody).toEqual({ token: SAMPLE_INVITE_TOKEN });
 
     // Acceptance must not reveal any secret assignments.
-    await expect(
-      page.getByText('This page never shows secret draw assignments or wish lists.'),
-    ).toBeVisible();
+    await expect(page.getByText('Only you can see your match or your wish list.')).toBeVisible();
   });
 
   test('8. Invalid or missing invitation tokens show a safe error state', async ({ page }) => {
@@ -175,6 +188,21 @@ test.describe('M6.5 — Sign-in, unauthenticated guards & invitation flows', () 
           error: {
             code: 'INVITATION_NOT_FOUND',
             message: 'This invitation link is invalid or has been replaced.',
+          },
+        }),
+      });
+    });
+
+    await page.route('**/api/invitation/wishlist/get', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          wishlist: {
+            id: '33333333-3333-4333-8333-333333333333',
+            title: 'My wish list',
+            updatedAt: '2026-12-24T10:00:00.000Z',
+            items: [],
           },
         }),
       });

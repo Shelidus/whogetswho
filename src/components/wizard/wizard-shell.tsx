@@ -597,7 +597,11 @@ export function WizardShell() {
         : 'Draft saved in this browser';
 
   return (
-    <main className="wizard-page min-h-screen px-4 py-5 sm:px-8 sm:py-8">
+    <main
+      id="main-content"
+      tabIndex={-1}
+      className="wizard-page min-h-screen px-4 py-5 sm:px-8 sm:py-8"
+    >
       <div className="wizard-frame mx-auto flex min-h-[calc(100vh-2.5rem)] w-full max-w-6xl flex-col sm:min-h-[calc(100vh-4rem)]">
         <header className="wizard-header flex items-center justify-between gap-4">
           <WizardBrand locked={controlsLocked} />
@@ -672,15 +676,6 @@ export function WizardShell() {
                       className={`step-nav-item${isCurrent ? ' current' : ''}${isComplete ? ' complete' : ''}${isLocked ? ' locked' : ''}`}
                       aria-current={isCurrent ? 'step' : undefined}
                       aria-disabled={controlsLocked || isLocked || undefined}
-                      aria-label={`Step ${index + 1}: ${item.title}${
-                        completed
-                          ? ' (celebration created)'
-                          : completionInFlight
-                            ? ' (creating celebration)'
-                            : isLocked
-                              ? ' (complete earlier steps first)'
-                              : ''
-                      }`}
                       title={
                         completed
                           ? 'This celebration has been created'
@@ -697,6 +692,19 @@ export function WizardShell() {
                         {isComplete ? '✓' : index + 1}
                       </span>
                       <span className="step-nav-label">{item.shortTitle}</span>
+                      <span className="wizard-sr-only">
+                        {` — Step ${index + 1}${
+                          item.shortTitle !== item.title ? `: ${item.title}` : ''
+                        }${
+                          completed
+                            ? ' (celebration created)'
+                            : completionInFlight
+                              ? ' (creating celebration)'
+                              : isLocked
+                                ? ' (complete earlier steps first)'
+                                : ''
+                        }`}
+                      </span>
                     </button>
                   );
                 })}

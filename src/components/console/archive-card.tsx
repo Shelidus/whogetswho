@@ -1,7 +1,7 @@
 'use client';
 
 import { Archive, Check, X } from 'lucide-react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import {
   ApiClientError,
   getErrorMessage,
@@ -17,12 +17,19 @@ interface ArchiveCardProps {
 }
 
 export function ArchiveCard({ group, onArchived }: ArchiveCardProps) {
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
 
   const archived = group.status === 'archived';
+
+  function cancelConfirmation() {
+    if (busy) return;
+    setConfirming(false);
+    requestAnimationFrame(() => triggerRef.current?.focus());
+  }
 
   async function handleArchive() {
     if (busy || archived) return;
@@ -69,6 +76,7 @@ export function ArchiveCard({ group, onArchived }: ArchiveCardProps) {
         </div>
         {!archived && !confirming ? (
           <button
+            ref={triggerRef}
             type="button"
             className="app-button app-button-secondary app-button-sm"
             onClick={() => {
@@ -97,7 +105,17 @@ export function ArchiveCard({ group, onArchived }: ArchiveCardProps) {
       ) : null}
 
       {!archived && confirming ? (
-        <div className="console-confirm console-confirm-danger" role="group">
+        <div
+          className="console-confirm console-confirm-danger"
+          role="group"
+          aria-label={`Confirm archiving ${group.title}`}
+          onKeyDown={(event) => {
+            if (event.key === 'Escape') {
+              event.preventDefault();
+              cancelConfirmation();
+            }
+          }}
+        >
           <p>
             Archive <strong>{group.title}</strong>? The roster, exclusions, and draw become
             read-only, and you will no longer be able to create new invitation links, send
@@ -116,7 +134,7 @@ export function ArchiveCard({ group, onArchived }: ArchiveCardProps) {
             <button
               type="button"
               className="app-button app-button-secondary app-button-sm"
-              onClick={() => setConfirming(false)}
+              onClick={cancelConfirmation}
               disabled={busy}
             >
               <X size={14} aria-hidden="true" />

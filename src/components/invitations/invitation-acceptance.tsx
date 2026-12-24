@@ -508,7 +508,7 @@ export function InvitationAcceptance() {
   return (
     <div className="app-page invite-page">
       <AppHeader />
-      <main className="app-main invite-main">
+      <main id="main-content" tabIndex={-1} className="app-main invite-main">
         <section className="invite-card">{body}</section>
       </main>
     </div>

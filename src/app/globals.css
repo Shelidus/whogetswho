@@ -17,3 +17,29 @@ body {
     Roboto,
     sans-serif;
 }
+
+.skip-link {
+  position: fixed;
+  top: -100px;
+  left: 1rem;
+  z-index: 100;
+  padding: 0.65rem 1rem;
+  border-radius: 10px;
+  background: #143a2f;
+  color: #ffffff;
+  font-size: 0.875rem;
+  font-weight: 600;
+  text-decoration: none;
+  box-shadow: 0 8px 20px rgba(16, 44, 36, 0.25);
+  transition: top 0.15s ease;
+}
+
+.skip-link:focus {
+  top: 0.85rem;
+  outline: 2px solid #f2c572;
+  outline-offset: 2px;
+}
+
+main[tabindex='-1']:focus {
+  outline: none;
+}

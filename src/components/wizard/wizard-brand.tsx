@@ -19,7 +19,7 @@ export function WizardBrand({ locked }: { locked: boolean }) {
     return (
       <span
         className="brand-lockup brand-lockup-locked"
-        aria-label="Secret Santa Planner home unavailable while completing or showing one-time invitation links"
+        aria-label="MerryMeet home unavailable while completing or showing one-time invitation links"
         aria-disabled="true"
         title="Keep this screen open to copy the one-time invitation links"
       >
@@ -29,7 +29,7 @@ export function WizardBrand({ locked }: { locked: boolean }) {
   }
 
   return (
-    <Link className="brand-lockup" href="/" aria-label="Secret Santa Planner home">
+    <Link className="brand-lockup" href="/" aria-label="MerryMeet — Secret Santa Planner home">
       {content}
     </Link>
   );

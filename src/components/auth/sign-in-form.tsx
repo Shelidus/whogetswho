@@ -183,15 +183,13 @@ export function SignInForm({ nextPath }: { nextPath: string }) {
   }
 
   const expiryMinutes =
-    expiresInSeconds && expiresInSeconds > 0
-      ? Math.max(1, Math.round(expiresInSeconds / 60))
-      : 10;
+    expiresInSeconds && expiresInSeconds > 0 ? Math.max(1, Math.round(expiresInSeconds / 60)) : 10;
   const busy = requesting || verifying;
 
   return (
     <div className="app-page signin-page">
       <AppHeader showSignInLink={false} />
-      <main className="app-main signin-main">
+      <main id="main-content" tabIndex={-1} className="app-main signin-main">
         <div className="signin-layout">
           <aside className="signin-aside">
             <span className="app-kicker app-kicker-light">Passwordless access</span>
@@ -212,8 +210,7 @@ export function SignInForm({ nextPath }: { nextPath: string }) {
               </li>
             </ul>
             <p className="signin-aside-note">
-              Starting a new celebration? You can{' '}
-              <Link href="/create">create one here</Link>.
+              Starting a new celebration? You can <Link href="/create">create one here</Link>.
             </p>
           </aside>
 

@@ -501,6 +501,7 @@ export function OwnWishlistSection({
             <input
               id="own-wishlist-title"
               type="text"
+              className="app-input"
               maxLength={80}
               value={titleDraft}
               onChange={(event) => setTitleDraft(event.target.value)}
@@ -533,6 +534,7 @@ export function OwnWishlistSection({
                       >
                         <input
                           type="text"
+                          className="app-input"
                           maxLength={160}
                           required
                           value={editTitle}
@@ -543,6 +545,7 @@ export function OwnWishlistSection({
                         <div className="invite-wishlist-item-form-row">
                           <input
                             type="url"
+                            className="app-input"
                             maxLength={2048}
                             value={editUrl}
                             onChange={(event) => setEditUrl(event.target.value)}
@@ -551,6 +554,7 @@ export function OwnWishlistSection({
                           />
                           <input
                             type="number"
+                            className="app-input"
                             min="0"
                             step="0.01"
                             value={editPrice}
@@ -560,6 +564,7 @@ export function OwnWishlistSection({
                           />
                         </div>
                         <textarea
+                          className="app-textarea"
                           maxLength={500}
                           rows={2}
                           value={editNotes}
@@ -643,6 +648,7 @@ export function OwnWishlistSection({
               <h3 className="invite-wishlist-subheading">Add a wish list item</h3>
               <input
                 type="text"
+                className="app-input"
                 maxLength={160}
                 required
                 value={newTitle}
@@ -653,6 +659,7 @@ export function OwnWishlistSection({
               <div className="invite-wishlist-item-form-row">
                 <input
                   type="url"
+                  className="app-input"
                   maxLength={2048}
                   value={newUrl}
                   onChange={(event) => setNewUrl(event.target.value)}
@@ -661,6 +668,7 @@ export function OwnWishlistSection({
                 />
                 <input
                   type="number"
+                  className="app-input"
                   min="0"
                   step="0.01"
                   value={newPrice}
@@ -670,6 +678,7 @@ export function OwnWishlistSection({
                 />
               </div>
               <textarea
+                className="app-textarea"
                 maxLength={500}
                 rows={2}
                 value={newNotes}
@@ -800,11 +809,12 @@ export function WishlistOnlyBrowser({
       {!loadingPeers && peers.length === 0 ? (
         <p className="invite-wishlist-empty">No other participants have been added yet.</p>
       ) : (
-        <div className="invite-peer-pills" role="list">
+        <div className="invite-peer-pills" role="group" aria-label="Participants">
           {peers.map((peer) => (
             <button
               key={peer.id}
               type="button"
+              aria-pressed={selectedPeerId === peer.id}
               className={
                 selectedPeerId === peer.id
                   ? 'app-button app-button-primary'

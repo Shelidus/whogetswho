@@ -25,7 +25,7 @@ export default function HomePage() {
         </div>
       </header>
 
-      <main className="app-main home-main">
+      <main id="main-content" tabIndex={-1} className="app-main home-main">
         <section className="home-hero">
           <span className="app-kicker">Secret Santa Planner</span>
           <h1>Secret Santa Planner</h1>
@@ -49,21 +49,30 @@ export default function HomePage() {
               <Users size={20} />
             </span>
             <h2>Bring everyone together</h2>
-            <p>Add participants, share private invitation links, and manage your group from one console.</p>
+            <p>
+              Add participants, share private invitation links, and manage your group from one
+              console.
+            </p>
           </article>
           <article className="home-feature-card">
             <span className="home-feature-icon" aria-hidden="true">
               <ShieldCheck size={20} />
             </span>
             <h2>Keep the draw private</h2>
-            <p>Set fair exclusions and run a draw where organiser screens never show secret assignments.</p>
+            <p>
+              Set fair exclusions and run a draw where organiser screens never show secret
+              assignments.
+            </p>
           </article>
           <article className="home-feature-card">
             <span className="home-feature-icon" aria-hidden="true">
               <Gift size={20} />
             </span>
             <h2>Share the invitation</h2>
-            <p>Rotate a link or email it directly. Old links stop working the moment a new one is issued.</p>
+            <p>
+              Rotate a link or email it directly. Old links stop working the moment a new one is
+              issued.
+            </p>
           </article>
         </section>
       </main>

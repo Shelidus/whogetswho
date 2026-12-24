@@ -10,10 +10,7 @@ import {
   redirectToSignIn,
   requestJson,
 } from '@/lib/api-client';
-import type {
-  ConsoleGroupListResponse,
-  ConsoleGroupListItem,
-} from '@/lib/console/types';
+import type { ConsoleGroupListResponse, ConsoleGroupListItem } from '@/lib/console/types';
 import {
   formatBudgetLabel,
   formatDateTimeLabel,
@@ -41,10 +38,9 @@ export function DashboardView({ userEmail, userDisplayName }: DashboardViewProps
 
   useEffect(() => {
     const controller = new AbortController();
-    requestJson<ConsoleGroupListResponse>(
-      `/api/groups?page=${page}&limit=${PAGE_LIMIT}`,
-      { signal: controller.signal },
-    )
+    requestJson<ConsoleGroupListResponse>(`/api/groups?page=${page}&limit=${PAGE_LIMIT}`, {
+      signal: controller.signal,
+    })
       .then((data) => {
         if (controller.signal.aborted) return;
         setGroups(data.groups);
@@ -57,10 +53,7 @@ export function DashboardView({ userEmail, userDisplayName }: DashboardViewProps
           return;
         }
         setError(
-          getErrorMessage(
-            err,
-            'We could not load your celebrations right now. Please try again.',
-          ),
+          getErrorMessage(err, 'We could not load your celebrations right now. Please try again.'),
         );
       })
       .finally(() => {
@@ -87,7 +80,7 @@ export function DashboardView({ userEmail, userDisplayName }: DashboardViewProps
   return (
     <div className="app-page dashboard-page">
       <AppHeader userEmail={userEmail} userDisplayName={userDisplayName} />
-      <main className="app-main dashboard-main">
+      <main id="main-content" tabIndex={-1} className="app-main dashboard-main">
         <section className="dashboard-hero">
           <div>
             <span className="app-kicker">Organiser dashboard</span>

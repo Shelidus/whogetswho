@@ -464,7 +464,7 @@
   height: 27px;
   border: 1px solid #d9e2dc;
   border-radius: 50%;
-  color: #6b7972;
+  color: var(--wizard-muted);
   background: #f7f8f6;
   font-size: 0.7rem;
   font-weight: 700;
@@ -685,7 +685,7 @@
   justify-content: space-between;
   gap: 0.35rem 1rem;
   padding: 0.15rem 0.35rem 0;
-  color: #6e7a73;
+  color: var(--wizard-muted);
   font-size: 0.74rem;
 }
 

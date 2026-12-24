@@ -83,10 +83,7 @@ export function GroupConsole({ groupId, userEmail, userDisplayName }: GroupConso
           return;
         }
         setPageError(
-          getErrorMessage(
-            error,
-            'We could not load this celebration right now. Please try again.',
-          ),
+          getErrorMessage(error, 'We could not load this celebration right now. Please try again.'),
         );
       })
       .finally(() => {
@@ -106,9 +103,7 @@ export function GroupConsole({ groupId, userEmail, userDisplayName }: GroupConso
         redirectToSignIn(`/groups/${groupId}`);
         return;
       }
-      setRefreshError(
-        getErrorMessage(error, 'We could not refresh the celebration details.'),
-      );
+      setRefreshError(getErrorMessage(error, 'We could not refresh the celebration details.'));
     }
   }
 
@@ -214,7 +209,7 @@ export function GroupConsole({ groupId, userEmail, userDisplayName }: GroupConso
         backHref="/dashboard"
         backLabel="Dashboard"
       />
-      <main className="app-main console-main">
+      <main id="main-content" tabIndex={-1} className="app-main console-main">
         {loading ? (
           <div className="console-state-card" role="status">
             <h1>Loading celebration…</h1>
@@ -226,9 +221,7 @@ export function GroupConsole({ groupId, userEmail, userDisplayName }: GroupConso
               <AlertTriangle size={22} />
             </span>
             <h1>Celebration not found</h1>
-            <p>
-              This celebration does not exist or is not available for your account.
-            </p>
+            <p>This celebration does not exist or is not available for your account.</p>
             <Link className="app-button app-button-primary" href="/dashboard">
               Back to dashboard
             </Link>
@@ -316,11 +309,7 @@ export function GroupConsole({ groupId, userEmail, userDisplayName }: GroupConso
                   onSaved={handleExclusionsSaved}
                   onRefreshGroup={refreshGroup}
                 />
-                <DrawCard
-                  group={group}
-                  participants={participants}
-                  onChanged={refreshAll}
-                />
+                <DrawCard group={group} participants={participants} onChanged={refreshAll} />
               </div>
 
               <aside className="console-column console-column-side">

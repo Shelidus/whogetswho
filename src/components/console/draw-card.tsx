@@ -1,7 +1,7 @@
 'use client';
 
 import { Check, ShieldCheck, Shuffle, X } from 'lucide-react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import {
   ApiClientError,
   getErrorMessage,
@@ -9,10 +9,7 @@ import {
   redirectToSignIn,
   requestJson,
 } from '@/lib/api-client';
-import {
-  countActiveDrawers,
-  describeFeasibilityBottleneck,
-} from '@/lib/console/exclusions';
+import { countActiveDrawers, describeFeasibilityBottleneck } from '@/lib/console/exclusions';
 import type {
   ConsoleDrawResponse,
   ConsoleGroup,
@@ -31,6 +28,8 @@ interface DrawCardProps {
 type ConfirmMode = 'draw' | 'redraw';
 
 export function DrawCard({ group, participants, onChanged }: DrawCardProps) {
+  const drawTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const redrawTriggerRef = useRef<HTMLButtonElement | null>(null);
   const [confirming, setConfirming] = useState<ConfirmMode | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -171,19 +170,18 @@ export function DrawCard({ group, participants, onChanged }: DrawCardProps) {
                   ? `This celebration was drawn on ${drawnAtLabel}.`
                   : 'This celebration was archived before a draw was run.'}
               </p>
-              <p className="console-lock-note">
-                Archived celebrations cannot be drawn or redrawn.
-              </p>
+              <p className="console-lock-note">Archived celebrations cannot be drawn or redrawn.</p>
             </div>
           ) : isDrawn ? (
             <div className="console-draw-status">
               <p>
                 <strong>Draw completed</strong>
-                {drawnAtLabel ? ` on ${drawnAtLabel}` : ''}. Secret assignments exist, but they
-                are never shown on organiser screens.
+                {drawnAtLabel ? ` on ${drawnAtLabel}` : ''}. Secret assignments exist, but they are
+                never shown on organiser screens.
               </p>
               {canRedraw && confirming !== 'redraw' ? (
                 <button
+                  ref={redrawTriggerRef}
                   type="button"
                   className="app-button app-button-secondary app-button-sm"
                   onClick={() => {
@@ -198,10 +196,21 @@ export function DrawCard({ group, participants, onChanged }: DrawCardProps) {
                 </button>
               ) : null}
               {confirming === 'redraw' ? (
-                <div className="console-confirm console-confirm-warning" role="group">
+                <div
+                  className="console-confirm console-confirm-warning"
+                  role="group"
+                  aria-label="Confirm redrawing names"
+                  onKeyDown={(event) => {
+                    if (event.key === 'Escape' && !busy) {
+                      event.preventDefault();
+                      setConfirming(null);
+                      requestAnimationFrame(() => redrawTriggerRef.current?.focus());
+                    }
+                  }}
+                >
                   <p>
-                    Redraw for all active participants? This replaces every current assignment
-                    and resets the reveal status for all participants. It cannot be undone.
+                    Redraw for all active participants? This replaces every current assignment and
+                    resets the reveal status for all participants. It cannot be undone.
                   </p>
                   <div className="console-form-actions">
                     <button
@@ -216,7 +225,10 @@ export function DrawCard({ group, participants, onChanged }: DrawCardProps) {
                     <button
                       type="button"
                       className="app-button app-button-secondary app-button-sm"
-                      onClick={() => setConfirming(null)}
+                      onClick={() => {
+                        setConfirming(null);
+                        requestAnimationFrame(() => redrawTriggerRef.current?.focus());
+                      }}
                       disabled={busy}
                     >
                       <X size={14} aria-hidden="true" />
@@ -230,17 +242,18 @@ export function DrawCard({ group, participants, onChanged }: DrawCardProps) {
             <div className="console-draw-status">
               <p>
                 {activeDrawers} of {participants.length}{' '}
-                {participants.length === 1 ? 'participant is' : 'participants are'} drawing a
-                name. At least {MIN_GROUP_SIZE} active drawing participants are required.
+                {participants.length === 1 ? 'participant is' : 'participants are'} drawing a name.
+                At least {MIN_GROUP_SIZE} active drawing participants are required.
               </p>
               {activeDrawers < MIN_GROUP_SIZE ? (
                 <p className="console-lock-note">
-                  Add or enable at least {MIN_GROUP_SIZE} participants who are drawing names
-                  before running the draw.
+                  Add or enable at least {MIN_GROUP_SIZE} participants who are drawing names before
+                  running the draw.
                 </p>
               ) : null}
               {confirming !== 'draw' ? (
                 <button
+                  ref={drawTriggerRef}
                   type="button"
                   className="app-button app-button-primary app-button-sm"
                   onClick={() => {
@@ -256,11 +269,21 @@ export function DrawCard({ group, participants, onChanged }: DrawCardProps) {
                 </button>
               ) : null}
               {confirming === 'draw' ? (
-                <div className="console-confirm console-confirm-warning" role="group">
+                <div
+                  className="console-confirm console-confirm-warning"
+                  role="group"
+                  aria-label="Confirm running the draw"
+                  onKeyDown={(event) => {
+                    if (event.key === 'Escape' && !busy) {
+                      event.preventDefault();
+                      setConfirming(null);
+                      requestAnimationFrame(() => drawTriggerRef.current?.focus());
+                    }
+                  }}
+                >
                   <p>
                     Run the draw for {activeDrawers} participants? Secret assignments will be
-                    created and never shown here. You can only replace them with a confirmed
-                    redraw.
+                    created and never shown here. You can only replace them with a confirmed redraw.
                   </p>
                   <div className="console-form-actions">
                     <button
@@ -275,7 +298,10 @@ export function DrawCard({ group, participants, onChanged }: DrawCardProps) {
                     <button
                       type="button"
                       className="app-button app-button-secondary app-button-sm"
-                      onClick={() => setConfirming(null)}
+                      onClick={() => {
+                        setConfirming(null);
+                        requestAnimationFrame(() => drawTriggerRef.current?.focus());
+                      }}
                       disabled={busy}
                     >
                       <X size={14} aria-hidden="true" />
