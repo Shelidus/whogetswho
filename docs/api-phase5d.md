@@ -1,6 +1,6 @@
 # Phase 5D Contracts — Private Assignment Reveal, Wishlists & Anonymous Gift Reservations
 
-> **Status (Phase 5D.1):** Contracts, privacy/authorization matrix, and schema alignment are **defined and validated** in `src/lib/validation/schemas.ts`. API route handlers (`POST /api/invitation/reveal`, `/api/invitation/wishlist/*`, `/api/invitation/reservations/*`) and `/i` UI components are **proposed for Milestones 5D.2–5D.4** and are **not implemented yet**.
+> **Status (Phase 5D.2):** `POST /api/invitation/reveal` and the `/i` private reveal UI are **implemented** (`src/lib/invitations/reveal-*`, `src/app/api/invitation/reveal/route.ts`, `src/components/invitations/invitation-acceptance.tsx`). Wishlist CRUD (`5D.3`) and anonymous gift reservations (`5D.4`) remain **proposed** and are not implemented yet.
 
 ---
 

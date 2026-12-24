@@ -1,27 +1,19 @@
 'use client';
 
-import { AlertTriangle, Check, Mail, RefreshCw, ShieldCheck } from 'lucide-react';
+import { AlertTriangle, Check, Gift, Mail, RefreshCw, ShieldCheck } from 'lucide-react';
 import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppHeader } from '@/components/app-header';
-import {
-  ApiClientError,
-  getErrorMessage,
-  requestJson,
-} from '@/lib/api-client';
-import {
-  extractInviteTokenFromHash,
-  stripInviteFragmentFromUrl,
-} from '@/lib/invitations/fragment';
-import type {
-  InvitationGroupSummary,
-  InvitationParticipantSummary,
-} from '@/lib/invitations/types';
+import { ApiClientError, getErrorMessage, requestJson } from '@/lib/api-client';
+import { extractInviteTokenFromHash, stripInviteFragmentFromUrl } from '@/lib/invitations/fragment';
+import type { InvitationGroupSummary, InvitationParticipantSummary } from '@/lib/invitations/types';
 import {
   formatBudgetLabel,
+  formatDateTimeLabel,
   formatEventDateLabel,
   formatGroupTypeLabel,
 } from '@/lib/display';
+import type { AssignmentRevealResponse } from '@/lib/validation/schemas';
 
 interface InvitationResolveResponse {
   group: InvitationGroupSummary;
@@ -92,6 +84,9 @@ export function InvitationAcceptance() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [accepting, setAccepting] = useState(false);
   const [acceptError, setAcceptError] = useState<string | null>(null);
+  const [revealing, setRevealing] = useState(false);
+  const [revealError, setRevealError] = useState<string | null>(null);
+  const [revealed, setRevealed] = useState<AssignmentRevealResponse | null>(null);
 
   const resolveToken = useCallback(async (rawToken: string | null) => {
     if (!rawToken) {
@@ -103,6 +98,8 @@ export function InvitationAcceptance() {
     setPhase('checking');
     setLoadError(null);
     setAcceptError(null);
+    setRevealError(null);
+    setRevealed(null);
     try {
       const data = await requestJson<InvitationResolveResponse>('/api/invitation/resolve', {
         method: 'POST',
@@ -118,10 +115,7 @@ export function InvitationAcceptance() {
           return;
         }
         setLoadError(
-          getErrorMessage(
-            error,
-            'We could not check this invitation right now. Please try again.',
-          ),
+          getErrorMessage(error, 'We could not check this invitation right now. Please try again.'),
         );
         setPhase('load_error');
         return;
@@ -185,6 +179,109 @@ export function InvitationAcceptance() {
       return;
     }
     void resolveToken(token);
+  }
+
+  async function handleReveal() {
+    const token = tokenRef.current;
+    if (!token || revealing) return;
+    setRevealing(true);
+    setRevealError(null);
+    try {
+      const data = await requestJson<AssignmentRevealResponse>('/api/invitation/reveal', {
+        method: 'POST',
+        body: JSON.stringify({ token }),
+      });
+      setRevealed(data);
+      setInvite((current) =>
+        current
+          ? {
+              ...current,
+              participant: { ...current.participant, inviteStatus: 'opened_reveal' },
+            }
+          : current,
+      );
+    } catch (error) {
+      if (error instanceof ApiClientError) {
+        if (error.info.status === 400 && error.info.code === 'VALIDATION_ERROR') {
+          setInvite(null);
+          setPhase('invalid');
+          return;
+        }
+        if (error.info.status === 404) {
+          setInvite(null);
+          setPhase('invalid');
+          return;
+        }
+        setRevealError(
+          getErrorMessage(error, "We couldn't reveal your assignment right now. Please try again."),
+        );
+        return;
+      }
+      setRevealError("We couldn't reveal your assignment right now. Please try again.");
+    } finally {
+      setRevealing(false);
+    }
+  }
+
+  function renderRevealSection(currentInvite: InvitationResolveResponse) {
+    const { group, participant } = currentInvite;
+    if (group.status === 'archived') {
+      return (
+        <div className="invite-reveal-box" role="status">
+          <p className="invite-reveal-note">
+            This celebration has been archived and assignments can no longer be revealed.
+          </p>
+        </div>
+      );
+    }
+    if (group.type !== 'draw') {
+      return null;
+    }
+    if (group.status !== 'drawn') {
+      return (
+        <div className="invite-reveal-box" role="status">
+          <p className="invite-reveal-note">
+            Names haven&apos;t been drawn yet. Check back after the organiser runs the draw.
+          </p>
+        </div>
+      );
+    }
+    if (revealed) {
+      const revealedTime = formatDateTimeLabel(revealed.revealedAt);
+      return (
+        <div className="invite-reveal-box invite-reveal-result" role="region" aria-live="polite">
+          <span className="app-kicker">Your Secret Santa match</span>
+          <h2 className="invite-reveal-name">{revealed.recipient.name}</h2>
+          {revealedTime ? (
+            <p className="invite-reveal-meta">First revealed {revealedTime}</p>
+          ) : null}
+        </div>
+      );
+    }
+
+    const buttonLabel =
+      participant.inviteStatus === 'opened_reveal'
+        ? 'View my Secret Santa match'
+        : 'Reveal my Secret Santa match';
+
+    return (
+      <div className="invite-reveal-box">
+        {revealError ? (
+          <div className="app-alert app-alert-error" role="alert">
+            {revealError}
+          </div>
+        ) : null}
+        <button
+          type="button"
+          className="app-button app-button-primary invite-accept-button"
+          onClick={() => void handleReveal()}
+          disabled={revealing}
+        >
+          <Gift size={16} aria-hidden="true" />
+          {revealing ? 'Revealing match…' : buttonLabel}
+        </button>
+      </div>
+    );
   }
 
   let body: React.ReactNode;
@@ -261,9 +358,12 @@ export function InvitationAcceptance() {
           accepted.
         </p>
         <InvitationSummary group={invite.group} participantName={invite.participant.name} />
+        {renderRevealSection(invite)}
         <p className="invite-privacy-note">
           <ShieldCheck size={15} aria-hidden="true" />
-          This page never shows secret draw assignments or wish lists.
+          {revealed
+            ? 'Only you can see your match. The organiser never sees who drew whom.'
+            : 'This page never shows secret draw assignments or wish lists.'}
         </p>
         <div className="invite-actions">
           <Link className="app-button app-button-secondary" href="/">
@@ -283,8 +383,8 @@ export function InvitationAcceptance() {
           <span className="app-kicker">You&apos;re invited</span>
           <h1>Join {invite.group.title}</h1>
           <p className="invite-lead">
-            Hi {invite.participant.name}, you&apos;ve been invited to join this celebration.
-            Accept below to let the organiser know you&apos;re taking part.
+            Hi {invite.participant.name}, you&apos;ve been invited to join this celebration. Accept
+            below to let the organiser know you&apos;re taking part.
           </p>
           <InvitationSummary group={invite.group} participantName={invite.participant.name} />
 
@@ -321,13 +421,16 @@ export function InvitationAcceptance() {
           <span className="app-kicker">Invitation accepted</span>
           <h1>You&apos;re already in {invite.group.title}</h1>
           <p className="invite-lead">
-            This invitation has already been accepted for{' '}
-            <strong>{invite.participant.name}</strong>. There&apos;s nothing else you need to do.
+            This invitation has already been accepted for <strong>{invite.participant.name}</strong>
+            . There&apos;s nothing else you need to do.
           </p>
           <InvitationSummary group={invite.group} participantName={invite.participant.name} />
+          {renderRevealSection(invite)}
           <p className="invite-privacy-note">
             <ShieldCheck size={15} aria-hidden="true" />
-            This page never shows secret draw assignments or wish lists.
+            {revealed
+              ? 'Only you can see your match. The organiser never sees who drew whom.'
+              : 'This page never shows secret draw assignments or wish lists.'}
           </p>
           <div className="invite-actions">
             <Link className="app-button app-button-secondary" href="/">

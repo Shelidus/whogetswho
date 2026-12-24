@@ -177,7 +177,11 @@ All six research reports generated in `research/` (redacted, VERIFIED/INFERRED/U
     - Added Phase 5D Zod input & safe projection schemas in `src/lib/validation/schemas.ts` (reusing `capabilityTokenSchema`, `uuidSchema`, `safeHttpUrlSchema`, `wishlistItemInputSchema`, `MAX_BUDGET_MINOR`).
     - Documented full Phase 5D API contracts, role-based privacy/authorization matrix, and schema review in `docs/api-phase5d.md` and updated `docs/architecture.md` (aligning all Phase 5D routes on `/api/invitation/*` `POST` JSON bodies `{ token, ... }`).
     - Confirmed no database migration is required (`wishlists`, `wishlist_items`, and `gift_reservations` already enforce required uniqueness, FK cascades, and check constraints; redraw reservation cleanup will run inside `redrawGroup`'s locked transaction in 5D.4).
-  - [ ] Phase 5D.2: Private assignment reveal (`POST /api/invitation/reveal` + `/i` UI).
+  - [x] **Phase 5D.2 — Private Assignment Reveal** (2026-12-24, uncommitted in working tree):
+    - Implemented `POST /api/invitation/reveal` (`src/app/api/invitation/reveal/route.ts`, `src/lib/invitations/reveal-{types,service,drizzle-store,api,route-runtime}.ts`) using `assignmentRevealSchema`, `/i#<token>` + `POST` JSON transport, same-origin/CSRF, 2 KiB body cap, token-HMAC rate limiting (`30`/15m), and `Cache-Control: private, no-store`.
+    - Enforces `FOR UPDATE` group-row locking (matching `drawGroup`/`redrawGroup` lock order), current `drawRound` verification, accepted invitation (`joined`/`opened_reveal`), `participatesInDraw = true`, non-archived `draw` group in `drawn` status, and idempotent `opened_reveal` / `revealedAt` preservation.
+    - Updated `/i` UI (`src/components/invitations/invitation-acceptance.tsx`, `src/app/app.css`) with a clear reveal action for accepted participants, displaying only the recipient's name on reveal and safe states for pending, undrawn, archived, and non-draw participants.
+    - Added unit tests (`tests/unit/reveal-api.test.ts`) and PostgreSQL integration/concurrency tests (`tests/integration/reveal.integration.test.ts`).
   - [ ] Phase 5D.3: Participant wishlist CRUD.
   - [ ] Phase 5D.4: Anonymous gift reservations & redraw reservation cleanup.
 - [ ] Phase 5E: Security/accessibility QA & Vercel/Neon deployment.

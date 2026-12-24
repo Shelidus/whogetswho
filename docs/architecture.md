@@ -282,7 +282,7 @@ erDiagram
 
 | Status | Method | Path | Auth | Request | Response / Notes |
 |---|---|---|---|---|---|
-| Proposed | `POST` | `/api/invitation/reveal` | Invite Token (`POST` JSON) | `{ token }` | `200 { revealedAt, recipient: { id, name, wishlist } }` — requires accepted invite + drawn group + `participatesInDraw`; idempotent (`revealedAt` preserved); **never** exposes other givers' matches or `reservedByParticipantId` |
+| Existing | `POST` | `/api/invitation/reveal` | Invite Token (`POST` JSON) | `{ token }` | `200 { revealedAt, recipient: { id, name, wishlist } }` — requires accepted invite + drawn group + `participatesInDraw`; idempotent (`revealedAt` preserved); **never** exposes other givers' matches or `reservedByParticipantId` |
 | Proposed | `POST` | `/api/invitation/wishlist/get` | Invite Token (`POST` JSON) | `{ token }` | `200 { wishlist }` — own wishlist; **strips** all reservation fields (`isReserved`, `reservedByMe`, `reservedByParticipantId`) |
 | Proposed | `POST` | `/api/invitation/wishlist/update` | Invite Token (`POST` JSON) | `{ token, title }` | `200 { wishlist }` — updates own wishlist title |
 | Proposed | `POST` | `/api/invitation/wishlist/items/add` | Invite Token (`POST` JSON) | `{ token, title, url?, priceMinor?, notes? }` | `201 { item }` (`http:`/`https:` URLs only; max 50 items) |
