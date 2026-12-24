@@ -1,6 +1,6 @@
 # Deployment Readiness & Database Integration Guide
 
-> **Status (Phase 5D.3):** Static migration/schema consistency (`0000`–`0004`), connection pooling/health hardening, and the real PostgreSQL integration & concurrency test suite are implemented and verified against the disposable Neon test database (`npm run test:integration`: `24/24` passed across `7` test files, including `6/6` wishlist integration tests in `tests/integration/wishlists.integration.test.ts`). Production database migrations remain unapplied until explicit deployment approval.
+> **Status (Phase 5E.4.1):** Static migration/schema consistency (`0000`–`0004`), connection pooling/health hardening, production env validation (`NEXT_PUBLIC_APP_URL` / `EMAIL_FROM` fail-closed in prod), `10s` Resend timeout, `engines.node >= 20.9.0`, and the full PostgreSQL integration & concurrency test suite (`27/27` passed across `8` suites on `drawnames-test`) are implemented and verified. Production database migrations remain unapplied until explicit deployment approval.
 
 ---
 
@@ -42,6 +42,7 @@ Unit tests (`npm run test`) are 100% independent of PostgreSQL. The real Postgre
 
 ## 3. Deployment Readiness Audit (Vercel + Neon)
 
+- **Node.js runtime**: `package.json` declares `"engines": { "node": ">=20.9.0" }` (matching Next.js `16.5.3` minimum). In Vercel Project Settings, select **Node.js 22.x LTS** (or `20.x` LTS).
 - **Connection pooling & serverless lifecycle**: `src/lib/db/index.ts` reuses a `globalThis.pgPool` singleton (`max: 5` in production, `idleTimeoutMillis: 30_000`, `connectionTimeoutMillis: 10_000`) compatible with Vercel Fluid Compute / serverless functions, and exports `closeDbPool()` for clean teardown.
 - **Health check**: `GET /api/health` runs `SELECT 1` via `pingDb()`, returns `200 { status: "ok", db: "ok" }` or `503 { status: "degraded", db: "error" }` with `Cache-Control: private, no-store`, and never leaks connection strings or driver errors.
 - **Sensitive-data redaction**: `ConsoleMailProvider`, `ResendMailProvider`, `invite_deliveries`, and API error handlers never log or persist raw OTPs, session tokens, invite tokens, invite URLs, email bodies, or recipient email addresses.

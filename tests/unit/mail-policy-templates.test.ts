@@ -1,11 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { assertMailProviderPolicy } from '@/lib/env';
+import { assertMailProviderPolicy, assertProductionConfigPolicy } from '@/lib/env';
 import { buildInviteEmail, buildOtpEmail } from '@/lib/mail/templates';
-import {
-  ConsoleMailProvider,
-  ResendMailProvider,
-  type EmailMessage,
-} from '@/lib/mail/provider';
+import { ConsoleMailProvider, ResendMailProvider, type EmailMessage } from '@/lib/mail/provider';
 
 const ORIGINAL_ENV = { ...process.env };
 
@@ -85,6 +81,7 @@ describe('mail provider policy', () => {
     expect(() => providerModule.getMailProvider()).toThrow(/console.*not allowed in production/i);
 
     vi.stubEnv('EMAIL_PROVIDER', 'resend');
+    vi.stubEnv('EMAIL_FROM', 'Secret Santa <noreply@planner.example.test>');
     vi.stubEnv('RESEND_API_KEY', 're_test_key');
     vi.resetModules();
     const freshEnv = await import('@/lib/env');
@@ -92,6 +89,48 @@ describe('mail provider policy', () => {
     const freshProvider = await import('@/lib/mail/provider');
     expect(freshProvider.getMailProvider()).toBeInstanceOf(freshProvider.ResendMailProvider);
     vi.resetModules();
+  });
+
+  it('rejects localhost and example.com fallbacks in production while preserving local dev behavior', () => {
+    expect(() =>
+      assertProductionConfigPolicy({
+        NODE_ENV: 'development',
+        NEXT_PUBLIC_APP_URL: 'http://localhost:3000',
+        EMAIL_FROM: 'Secret Santa <noreply@example.com>',
+      }),
+    ).not.toThrow();
+
+    expect(() =>
+      assertProductionConfigPolicy({
+        NODE_ENV: 'production',
+        NEXT_PUBLIC_APP_URL: 'http://localhost:3000',
+        EMAIL_FROM: 'MerryMeet <noreply@merrymeet.app>',
+      }),
+    ).toThrow(/NEXT_PUBLIC_APP_URL/i);
+
+    expect(() =>
+      assertProductionConfigPolicy({
+        NODE_ENV: 'production',
+        NEXT_PUBLIC_APP_URL: 'https://127.0.0.1:3000',
+        EMAIL_FROM: 'MerryMeet <noreply@merrymeet.app>',
+      }),
+    ).toThrow(/NEXT_PUBLIC_APP_URL/i);
+
+    expect(() =>
+      assertProductionConfigPolicy({
+        NODE_ENV: 'production',
+        NEXT_PUBLIC_APP_URL: 'https://merrymeet.app',
+        EMAIL_FROM: 'Secret Santa <noreply@example.com>',
+      }),
+    ).toThrow(/EMAIL_FROM/i);
+
+    expect(() =>
+      assertProductionConfigPolicy({
+        NODE_ENV: 'production',
+        NEXT_PUBLIC_APP_URL: 'https://merrymeet.app',
+        EMAIL_FROM: 'MerryMeet <noreply@merrymeet.app>',
+      }),
+    ).not.toThrow();
   });
 });
 
@@ -151,6 +190,32 @@ describe('ResendMailProvider error sanitization', () => {
     const sentBody = JSON.parse(String(init.body));
     expect(sentBody.to).toEqual(['participant@example.com']);
     expect(sentBody.subject).toBe('Invitation');
+    expect(init.signal).toBeInstanceOf(AbortSignal);
+  });
+
+  it('handles Resend request timeouts safely without exposing secrets or recipients', async () => {
+    const timeoutErr = new Error(
+      'The operation timed out for re_secret_key participant@example.com',
+    );
+    timeoutErr.name = 'TimeoutError';
+    const fetchMock = vi.fn(async () => {
+      throw timeoutErr;
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const provider = new ResendMailProvider({
+      apiKey: 're_secret_key',
+      from: 'MerryMeet <noreply@merrymeet.app>',
+      timeoutMs: 2500,
+    });
+
+    await expect(
+      provider.send({
+        to: 'participant@example.com',
+        subject: 'Invitation',
+        text: 'body',
+        html: '<p>body</p>',
+      }),
+    ).rejects.toThrow('Resend API request timed out.');
   });
 
   it('discards provider response bodies and errors with status only', async () => {

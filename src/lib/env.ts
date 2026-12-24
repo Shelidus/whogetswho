@@ -73,6 +73,37 @@ export function assertMailProviderPolicy(
   }
 }
 
+/**
+ * Rejects unsafe local/example fallback values in production while preserving
+ * local development and test ergonomics.
+ */
+export function assertProductionConfigPolicy(
+  config: Pick<ServerEnv, 'NODE_ENV' | 'NEXT_PUBLIC_APP_URL' | 'EMAIL_FROM'>,
+): void {
+  if (config.NODE_ENV !== 'production') return;
+
+  const hostname = new URL(config.NEXT_PUBLIC_APP_URL).hostname.toLowerCase();
+  if (
+    hostname === 'localhost' ||
+    hostname === '127.0.0.1' ||
+    hostname === '::1' ||
+    hostname === '[::1]' ||
+    hostname.endsWith('.localhost') ||
+    hostname === 'example.com' ||
+    hostname.endsWith('.example.com')
+  ) {
+    throw new Error(
+      'NEXT_PUBLIC_APP_URL must be set to a real public origin in production (localhost and example.com are not allowed).',
+    );
+  }
+
+  if (/@(?:[a-z0-9-]+\.)*example\.com\b/i.test(config.EMAIL_FROM)) {
+    throw new Error(
+      'EMAIL_FROM must use a verified production sender domain (example.com is not allowed in production).',
+    );
+  }
+}
+
 let cachedEnv: ServerEnv | null = null;
 
 /**
@@ -88,6 +119,7 @@ export function getEnv(): ServerEnv {
     throw new Error(`Invalid environment configuration: ${details}`);
   }
   assertMailProviderPolicy(parsed.data);
+  assertProductionConfigPolicy(parsed.data);
   cachedEnv = parsed.data;
   return cachedEnv;
 }

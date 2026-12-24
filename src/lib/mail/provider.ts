@@ -67,6 +67,8 @@ export class MailpitMailProvider implements MailProvider {
   }
 }
 
+export const RESEND_REQUEST_TIMEOUT_MS = 10_000;
+
 /**
  * Production Resend adapter via REST API (zero SDK dependency).
  */
@@ -75,24 +77,38 @@ export class ResendMailProvider implements MailProvider {
     private readonly config: {
       apiKey: string;
       from: string;
+      timeoutMs?: number;
     },
   ) {}
 
   async send(message: EmailMessage): Promise<SendEmailResult> {
-    const res = await fetch('https://api.resend.com/emails', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${this.config.apiKey}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        from: this.config.from,
-        to: [message.to],
-        subject: message.subject,
-        text: message.text,
-        html: message.html,
-      }),
-    });
+    const timeoutMs = this.config.timeoutMs ?? RESEND_REQUEST_TIMEOUT_MS;
+    let res: Response;
+    try {
+      res = await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${this.config.apiKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          from: this.config.from,
+          to: [message.to],
+          subject: message.subject,
+          text: message.text,
+          html: message.html,
+        }),
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+    } catch (error) {
+      if (
+        error instanceof Error &&
+        (error.name === 'TimeoutError' || error.name === 'AbortError')
+      ) {
+        throw new Error('Resend API request timed out.');
+      }
+      throw new Error('Resend API request failed.');
+    }
 
     if (!res.ok) {
       // Never include provider response bodies: they can echo recipient
