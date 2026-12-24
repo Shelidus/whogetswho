@@ -228,6 +228,8 @@ All six research reports generated in `research/` (redacted, VERIFIED/INFERRED/U
     - Declared `"engines": { "node": ">=20.9.0" }` in `package.json` (matching Next.js `16.5.3`) and documented Node `22.x` LTS recommendation in `docs/deployment.md`.
     - Added focused unit tests in `tests/unit/mail-policy-templates.test.ts` and updated `research/07-phase-5e4-deployment-readiness-audit.md` with the `27/27` `drawnames-test` integration result.
     - **Skipped / remaining manual checks**: 6 authenticated `/dashboard` and `/groups/[id]` E2E tests (across `m6-flows.spec.ts`, `accessibility.spec.ts`, and `qa-flows.spec.ts`) remain **skipped** without `PLAYWRIGHT_TEST_SESSION_COOKIE` backed by a migrated PostgreSQL test database; live authenticated group management (participant CRUD, exclusions, draw/redraw, archive) in a real browser remains **NOT YET VERIFIED** end-to-end without a DB session cookie.
+- [ ] **Phase 6: Production Infrastructure & Deployment** (in progress):
+  - [x] **Phase 6.1 — Production Infrastructure Preflight (Read-Only)** (2026-12-24, uncommitted in working tree): Prepared the production infrastructure, Neon migration (`0000`–`0004`), Vercel env/runtime, Resend domain/DNS, and deployment/rollback checklist in `research/08-phase-6-production-infrastructure-plan.md`. No production resources were created, no migrations applied, no emails sent, and no DNS/Vercel settings modified.
 
 ### Current Verification Boundaries
 
