@@ -12,6 +12,7 @@
   --wizard-coral: #b65a43;
 
   position: relative;
+  overflow-x: clip;
   color: var(--wizard-ink);
   background:
     radial-gradient(circle at 7% 8%, rgba(242, 197, 114, 0.22), transparent 30rem),
@@ -122,6 +123,8 @@
   display: grid;
   grid-template-columns: minmax(270px, 0.85fr) minmax(0, 1.55fr);
   flex: 1 1 auto;
+  width: 100%;
+  max-width: 100%;
   overflow: hidden;
   border: 1px solid rgba(31, 90, 71, 0.1);
   border-radius: 30px;
@@ -698,7 +701,7 @@
 /* Responsive -------------------------------------------------------------- */
 @media (max-width: 960px) {
   .wizard-layout {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .wizard-aside {

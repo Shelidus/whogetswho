@@ -208,6 +208,20 @@ All six research reports generated in `research/` (redacted, VERIFIED/INFERRED/U
     - Remediated **LOW-1**: added descriptive `aria-label`, `Escape` key cancellation, and trigger-button focus restoration to inline `role="group"` confirmations in `archive-card.tsx`, `draw-card.tsx`, and `participants-card.tsx`.
     - Remediated **LOW-2**: added `@axe-core/playwright` WCAG 2.2 AA scans and keyboard-navigation E2E tests in `tests/e2e/accessibility.spec.ts` (and fixed WCAG 2.5.3 Label in Name mismatches surfaced on `/create` in `wizard-shell.tsx` and `wizard-brand.tsx`). `PLAYWRIGHT_BASE_URL=http://localhost:3000 npm run test:e2e`: `18 passed, 4 skipped, 0 failed` across desktop & mobile Chromium (authenticated `/dashboard` and `/groups/[id]` E2E tests remain skipped without `PLAYWRIGHT_TEST_SESSION_COOKIE` backed by a migrated DB).
     - Remediated **LOW-3**: replaced `role="list"` on `WishlistOnlyBrowser` peer buttons in `wishlist-panel.tsx` with `role="group" aria-label="Participants"` and `aria-pressed`.
+    - **Outstanding manual accessibility checks (NOT YET VERIFIED)**:
+      - [ ] Manual screen-reader testing using NVDA on Windows and/or VoiceOver on Apple platforms (**NOT YET VERIFIED**).
+      - [ ] Verify page reflow and usability at a 320px viewport width (**NOT YET VERIFIED**).
+      - [ ] Verify layout, content scaling, and usability at 200% browser zoom (**NOT YET VERIFIED**).
+  - [x] **Phase 5E.3 — Browser, Responsive & Functional QA** (2026-12-24, uncommitted in working tree):
+    - Added browser QA suite in `tests/e2e/qa-flows.spec.ts` covering:
+      1. Responsive layout & console/page error checks across desktop (`1280×800`), tablet (`768×1024`), and mobile (`390×844`) on `/`, `/sign-in`, `/create`, and `/i#<token>`.
+      2. Full 9-step creation wizard flow with validation recovery, back/next navigation, reload draft persistence, and mocked OTP + `/api/groups/complete`.
+      3. Invitation acceptance, private reveal, wishlist title/item CRUD, gift reservation & cancellation, and own-wishlist privacy checks.
+      4. Network failure retry recovery on `/i` and `429` rate-limit handling on `/sign-in`.
+    - **Defect discovered & fixed**: `/create` exhibited mobile horizontal overflow (`scrollWidth: 571 > 390`) on narrow viewports because `.wizard-layout` lacked `width: 100%; max-width: 100%`, `@media (max-width: 960px)` used `1fr` instead of `minmax(0, 1fr)`, and `.wizard-page` lacked `overflow-x: clip` (`src/app/create/wizard.css`). Fixed and verified (`scrollWidth <= innerWidth` across all 3 viewports).
+    - **E2E verification (`$env:PLAYWRIGHT_BASE_URL='http://localhost:3000'; npm run test:e2e`)**: `26 passed, 6 skipped, 0 failed` across desktop & mobile Chromium (`tests/e2e/qa-flows.spec.ts` focused: `8 passed, 2 skipped`).
+    - **Unit, typecheck, lint, build & integration status**: `npm run test` (`40` files / `398` tests passed), `npm run typecheck`, `npm run lint`, `npm run build`, Prettier check, and `git diff --check` all passed; `npm run test:integration` (`8` suites / `27` tests) could **not** run in this shell because `TEST_DATABASE_URL` is unset here (**NOT YET VERIFIED** in this shell).
+    - **Skipped / remaining manual checks**: 6 authenticated `/dashboard` and `/groups/[id]` E2E tests (across `m6-flows.spec.ts`, `accessibility.spec.ts`, and `qa-flows.spec.ts`) remain **skipped** without `PLAYWRIGHT_TEST_SESSION_COOKIE` backed by a migrated PostgreSQL test database; live authenticated group management (participant CRUD, exclusions, draw/redraw, archive) in a real browser remains **NOT YET VERIFIED** end-to-end without a DB session cookie.
 
 ### Current Verification Boundaries
 
