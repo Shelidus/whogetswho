@@ -1,6 +1,14 @@
-import { and, asc, eq } from 'drizzle-orm';
+import { and, asc, eq, inArray } from 'drizzle-orm';
 import { getDb } from '@/lib/db';
-import { assignments, exclusions, groups, participants } from '@/lib/db/schema';
+import {
+  assignments,
+  exclusions,
+  giftReservations,
+  groups,
+  participants,
+  wishlistItems,
+  wishlists,
+} from '@/lib/db/schema';
 import { generateAssignments } from '@/lib/matching/draw';
 import { checkFeasibility } from '@/lib/matching/feasibility';
 import type { Assignment } from '@/lib/matching/types';
@@ -186,6 +194,14 @@ export function createDrizzleGroupDrawStore(db = getDb()): GroupDrawStore {
         const nextRound = group.drawRound + 1;
 
         await tx.delete(assignments).where(eq(assignments.groupId, groupId));
+        const groupWishlistItemIds = tx
+          .select({ id: wishlistItems.id })
+          .from(wishlistItems)
+          .innerJoin(wishlists, eq(wishlistItems.wishlistId, wishlists.id))
+          .where(eq(wishlists.groupId, groupId));
+        await tx
+          .delete(giftReservations)
+          .where(inArray(giftReservations.itemId, groupWishlistItemIds));
         await tx.insert(assignments).values(
           drawResult.assignments.map((assignment) => ({
             groupId,

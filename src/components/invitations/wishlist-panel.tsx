@@ -57,12 +57,67 @@ function extractApiErrorMessage(payload: ApiErrorPayload | null, fallback: strin
 }
 
 export function RecipientWishlistView({
+  token,
   wishlist,
   currency,
+  isArchived = false,
 }: {
+  token?: string;
   wishlist: GiverWishlistProjection;
   currency: string;
+  isArchived?: boolean;
 }) {
+  const [reservationOverrides, setReservationOverrides] = useState<
+    Record<string, { isReserved: boolean; reservedByMe: boolean }>
+  >({});
+  const [pendingItemId, setPendingItemId] = useState<string | null>(null);
+  const [reservationError, setReservationError] = useState<string | null>(null);
+
+  async function handleReservationAction(itemId: string, action: 'create' | 'delete') {
+    if (!token || isArchived) return;
+    setPendingItemId(itemId);
+    setReservationError(null);
+
+    try {
+      const response = await fetch(`/api/invitation/reservations/${action}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token, itemId }),
+      });
+      const payload = (await response.json().catch(() => null)) as
+        { itemId?: string; isReserved?: boolean; reservedByMe?: boolean } | ApiErrorPayload | null;
+
+      if (
+        !response.ok ||
+        !payload ||
+        !('isReserved' in payload) ||
+        typeof payload.isReserved !== 'boolean'
+      ) {
+        setReservationError(
+          extractApiErrorMessage(
+            payload as ApiErrorPayload | null,
+            action === 'create'
+              ? 'Unable to reserve this gift.'
+              : 'Unable to cancel this reservation.',
+          ),
+        );
+        return;
+      }
+
+      setReservationOverrides((prev) => ({
+        ...prev,
+        [itemId]: {
+          isReserved: payload.isReserved ?? false,
+          reservedByMe: payload.reservedByMe ?? false,
+        },
+      }));
+    } catch {
+      setReservationError('Network error while updating gift reservation.');
+    } finally {
+      setPendingItemId(null);
+    }
+  }
+
   return (
     <div className="invite-wishlist-card" data-testid="recipient-wishlist">
       <div className="invite-wishlist-header">
@@ -72,6 +127,12 @@ export function RecipientWishlistView({
         </div>
       </div>
 
+      {reservationError ? (
+        <div className="app-alert app-alert-error" role="alert">
+          {reservationError}
+        </div>
+      ) : null}
+
       {wishlist.items.length === 0 ? (
         <p className="invite-wishlist-empty">
           {wishlist.participantName} hasn&rsquo;t added any wish list items yet.
@@ -80,6 +141,12 @@ export function RecipientWishlistView({
         <ul className="invite-wishlist-items">
           {wishlist.items.map((item) => {
             const formattedPrice = formatPriceMinor(item.priceMinor, currency);
+            const effectiveStatus = reservationOverrides[item.id] ?? {
+              isReserved: item.isReserved,
+              reservedByMe: item.reservedByMe,
+            };
+            const isBusy = pendingItemId === item.id;
+
             return (
               <li key={item.id} className="invite-wishlist-item">
                 <div className="invite-wishlist-item-main">
@@ -89,16 +156,58 @@ export function RecipientWishlistView({
                   ) : null}
                 </div>
                 {item.notes ? <p className="invite-wishlist-item-notes">{item.notes}</p> : null}
-                {item.url ? (
-                  <a
-                    href={item.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="invite-wishlist-item-link"
-                  >
-                    View link
-                  </a>
-                ) : null}
+                <div className="invite-wishlist-item-footer">
+                  {item.url ? (
+                    <a
+                      href={item.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="invite-wishlist-item-link"
+                    >
+                      View link
+                    </a>
+                  ) : (
+                    <span />
+                  )}
+
+                  <div className="invite-wishlist-item-actions">
+                    {effectiveStatus.isReserved ? (
+                      <span
+                        className={
+                          effectiveStatus.reservedByMe
+                            ? 'invite-reservation-badge invite-reservation-badge-mine'
+                            : 'invite-reservation-badge'
+                        }
+                      >
+                        {effectiveStatus.reservedByMe ? 'Reserved by you' : 'Already reserved'}
+                      </span>
+                    ) : null}
+
+                    {!isArchived && token ? (
+                      effectiveStatus.isReserved ? (
+                        effectiveStatus.reservedByMe ? (
+                          <button
+                            type="button"
+                            className="app-button app-button-secondary"
+                            onClick={() => handleReservationAction(item.id, 'delete')}
+                            disabled={isBusy}
+                          >
+                            {isBusy ? 'Cancelling…' : 'Cancel reservation'}
+                          </button>
+                        ) : null
+                      ) : (
+                        <button
+                          type="button"
+                          className="app-button app-button-primary"
+                          onClick={() => handleReservationAction(item.id, 'create')}
+                          disabled={isBusy}
+                        >
+                          {isBusy ? 'Reserving…' : 'Reserve gift'}
+                        </button>
+                      )
+                    ) : null}
+                  </div>
+                </div>
               </li>
             );
           })}
@@ -585,7 +694,15 @@ export function OwnWishlistSection({
   );
 }
 
-export function WishlistOnlyBrowser({ token, currency }: { token: string; currency: string }) {
+export function WishlistOnlyBrowser({
+  token,
+  currency,
+  isArchived = false,
+}: {
+  token: string;
+  currency: string;
+  isArchived?: boolean;
+}) {
   const [peers, setPeers] = useState<PeerSummary[]>([]);
   const [loadingPeers, setLoadingPeers] = useState(true);
   const [selectedPeerId, setSelectedPeerId] = useState<string | null>(null);
@@ -704,7 +821,12 @@ export function WishlistOnlyBrowser({ token, currency }: { token: string; curren
 
       {loadingWishlist ? <p className="invite-wishlist-status">Loading wish list…</p> : null}
       {selectedWishlist && !loadingWishlist ? (
-        <RecipientWishlistView wishlist={selectedWishlist} currency={currency} />
+        <RecipientWishlistView
+          token={token}
+          wishlist={selectedWishlist}
+          currency={currency}
+          isArchived={isArchived}
+        />
       ) : null}
     </section>
   );

@@ -111,6 +111,7 @@ export function createDrizzleRevealStore(db = getDb()): RevealStore {
             groupId: group.id,
             participantId: recipient.recipientId,
             participantName: recipient.recipientName,
+            callerParticipantId: participant.id,
           },
           effectiveRevealedAt,
         );

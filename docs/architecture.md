@@ -288,10 +288,10 @@ erDiagram
 | Existing | `POST` | `/api/invitation/wishlist/items/add` | Invite Token (`POST` JSON) | `{ token, title, url?, priceMinor?, notes? }` | `201 { wishlist, item }` (`http:`/`https:` URLs only; max 50 items enforced transactionally) |
 | Existing | `POST` | `/api/invitation/wishlist/items/update` | Invite Token (`POST` JSON) | `{ token, itemId, ... }` | `200 { wishlist, item }` (owner-only) |
 | Existing | `POST` | `/api/invitation/wishlist/items/delete` | Invite Token (`POST` JSON) | `{ token, itemId }` | `200 { wishlist }` (owner-only) |
-| Existing | `POST` | `/api/invitation/wishlist/recipient` | Invite Token (`POST` JSON) | `{ token, recipientParticipantId? }` | `200 { wishlist }` (`draw`: assigned recipient only; `wishlist_only`: other group member; reservation status deferred to 5D.4) |
+| Existing | `POST` | `/api/invitation/wishlist/recipient` | Invite Token (`POST` JSON) | `{ token, recipientParticipantId? }` | `200 { wishlist }` (`draw`: assigned recipient only; `wishlist_only`: other group member; exposes `isReserved`/`reservedByMe` only) |
 | Existing | `POST` | `/api/invitation/wishlist/peers` | Invite Token (`POST` JSON) | `{ token }` | `200 { peers: [{ id, name }] }` (`wishlist_only` groups only; accepted invite required) |
-| Proposed | `POST` | `/api/invitation/reservations/create` | Invite Token (`POST` JSON) | `{ token, itemId }` | `201 { itemId, isReserved: true, reservedByMe: true }` (`403` on own wishlist; `409` if already reserved) |
-| Proposed | `POST` | `/api/invitation/reservations/delete` | Invite Token (`POST` JSON) | `{ token, itemId }` | `200 { itemId, isReserved: false, reservedByMe: false }` (reserver-only) |
+| Existing | `POST` | `/api/invitation/reservations/create` | Invite Token (`POST` JSON) | `{ token, itemId }` | `201 { itemId, isReserved: true, reservedByMe: true }` (`403` on own wishlist; `409` if already reserved or unrevealed) |
+| Existing | `POST` | `/api/invitation/reservations/delete` | Invite Token (`POST` JSON) | `{ token, itemId }` | `200 { itemId, isReserved: false, reservedByMe: false }` (uniform `404` if not reserved by caller) |
 
 *(Optional Phase 2 endpoints are also proposed: `GET /api/groups/:groupId/reuse` for prior-year cloning, `POST /api/gifts/search` server-proxied catalog, `POST /api/helpdesk/question` rate-limited FAQ.)*
 

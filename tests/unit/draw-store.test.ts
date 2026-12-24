@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { PgDialect } from 'drizzle-orm/pg-core';
 import type { SQL } from 'drizzle-orm';
-import { assignments, exclusions, groups, participants } from '@/lib/db/schema';
+import { assignments, exclusions, giftReservations, groups, participants } from '@/lib/db/schema';
 import { createDrizzleGroupDrawStore } from '@/lib/groups/draw-drizzle-store';
 
 const drawMocks = vi.hoisted(() => ({ generateAssignments: vi.fn() }));
@@ -91,6 +91,9 @@ function createDrawStoreFakeDb(options: FakeDbOptions = {}) {
               );
               return chain;
             },
+            innerJoin() {
+              return chain;
+            },
             where(condition: unknown) {
               selectConditions.push({ table, condition });
               return chain;
@@ -129,7 +132,12 @@ function createDrawStoreFakeDb(options: FakeDbOptions = {}) {
           return {
             async where(condition: unknown) {
               deletes.push({ table, condition });
-              const op = table === assignments ? 'delete:assignments' : 'delete:other';
+              const op =
+                table === assignments
+                  ? 'delete:assignments'
+                  : table === giftReservations
+                    ? 'delete:gift_reservations'
+                    : 'delete:other';
               ops.push(op);
               maybeFail(op);
               if (table === assignments) {
@@ -381,6 +389,8 @@ describe('Drizzle group draw store', () => {
       'select:participants',
       'select:exclusions',
       'delete:assignments',
+      'select:other',
+      'delete:gift_reservations',
       'insert:assignments:4',
       'update:groups',
       'update:participants',
@@ -392,7 +402,7 @@ describe('Drizzle group draw store', () => {
       exclusions: [{ giverId: P1, excludedId: P2, direction: 'one_way' }],
     });
 
-    expect(fake.deletes).toHaveLength(1);
+    expect(fake.deletes).toHaveLength(2);
     expect(fake.deletes[0]?.table).toBe(assignments);
     const deleteCondition = compile(fake.deletes[0]?.condition);
     expect(deleteCondition.sql).toContain('group_id');
@@ -634,6 +644,8 @@ describe('Drizzle group draw store', () => {
       'select:participants',
       'select:exclusions',
       'delete:assignments',
+      'select:other',
+      'delete:gift_reservations',
       'insert:assignments:4',
     ]);
     // Fake rollback wrapper only; live PostgreSQL rollback remains unverified.

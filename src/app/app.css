@@ -1859,3 +1859,19 @@
   flex-wrap: wrap;
   gap: 0.5rem;
 }
+
+.invite-reservation-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.25rem 0.6rem;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  background: #f1ede6;
+  color: var(--app-muted);
+}
+
+.invite-reservation-badge-mine {
+  background: #e7f4ed;
+  color: #14532d;
+}

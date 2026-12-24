@@ -1,7 +1,14 @@
 import { and, asc, eq, ne, sql } from 'drizzle-orm';
 
 import { getDb } from '@/lib/db';
-import { assignments, groups, participants, wishlistItems, wishlists } from '@/lib/db/schema';
+import {
+  assignments,
+  giftReservations,
+  groups,
+  participants,
+  wishlistItems,
+  wishlists,
+} from '@/lib/db/schema';
 import {
   MAX_WISHLIST_ITEMS_PER_LIST,
   type GiverWishlistProjection,
@@ -173,6 +180,7 @@ export async function loadGiverWishlistProjectionInTx(
     groupId: string;
     participantId: string;
     participantName: string;
+    callerParticipantId: string;
   },
   now: Date,
 ): Promise<GiverWishlistProjection> {
@@ -208,8 +216,10 @@ export async function loadGiverWishlistProjectionInTx(
       notes: wishlistItems.notes,
       sortOrder: wishlistItems.sortOrder,
       createdAt: wishlistItems.createdAt,
+      reservedByParticipantId: giftReservations.reservedByParticipantId,
     })
     .from(wishlistItems)
+    .leftJoin(giftReservations, eq(giftReservations.itemId, wishlistItems.id))
     .where(eq(wishlistItems.wishlistId, wishlist.id))
     .orderBy(asc(wishlistItems.sortOrder), asc(wishlistItems.createdAt), asc(wishlistItems.id));
 
@@ -226,9 +236,8 @@ export async function loadGiverWishlistProjectionInTx(
       notes: row.notes ?? null,
       sortOrder: row.sortOrder,
       createdAt: row.createdAt.toISOString(),
-      // Phase 5D.3: reservation visibility and actions are deferred to Phase 5D.4.
-      isReserved: false,
-      reservedByMe: false,
+      isReserved: row.reservedByParticipantId !== null,
+      reservedByMe: row.reservedByParticipantId === target.callerParticipantId,
     })),
   };
 }
@@ -597,6 +606,7 @@ export function createDrizzleWishlistStore(db: DbClient = getDb()): WishlistStor
               groupId: ctx.groupId,
               participantId: assignment.receiverId,
               participantName: assignment.receiverName,
+              callerParticipantId: ctx.participantId,
             },
             now,
           );
@@ -634,6 +644,7 @@ export function createDrizzleWishlistStore(db: DbClient = getDb()): WishlistStor
             groupId: ctx.groupId,
             participantId: target.id,
             participantName: target.name,
+            callerParticipantId: ctx.participantId,
           },
           now,
         );

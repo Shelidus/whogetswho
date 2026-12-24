@@ -1,6 +1,6 @@
 # Phase 5D Contracts — Private Assignment Reveal, Wishlists & Anonymous Gift Reservations
 
-> **Status (Phase 5D.3):** `POST /api/invitation/reveal` (5D.2) and the participant wishlist endpoints (`POST /api/invitation/wishlist/{get,update,items/add,items/update,items/delete,recipient,peers}`) plus `/i` wishlist UI (5D.3) are **implemented** (`src/lib/wishlists/*`, `src/app/api/invitation/wishlist/*`, `src/components/invitations/wishlist-panel.tsx`, `src/components/invitations/invitation-acceptance.tsx`). Anonymous gift reservations (`5D.4`) remain **proposed** and are not implemented yet.
+> **Status (Phase 5D.4):** All Phase 5D capabilities — `POST /api/invitation/reveal` (5D.2), participant wishlist endpoints (`POST /api/invitation/wishlist/{get,update,items/add,items/update,items/delete,recipient,peers}`, 5D.3), anonymous gift reservation endpoints (`POST /api/invitation/reservations/{create,delete}`, 5D.4), and atomic redraw reservation cleanup — are **implemented** (`src/lib/reservations/*`, `src/app/api/invitation/reservations/*`, `src/lib/groups/draw-drizzle-store.ts`, `src/components/invitations/wishlist-panel.tsx`).
 
 ---
 

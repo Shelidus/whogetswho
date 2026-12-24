@@ -263,8 +263,10 @@ export function InvitationAcceptance() {
             <p className="invite-reveal-meta">First revealed {revealedTime}</p>
           ) : null}
           <RecipientWishlistView
+            token={activeToken ?? undefined}
             wishlist={revealed.recipient.wishlist}
             currency={currentInvite.group.currency}
+            isArchived={currentInvite.group.status === 'archived'}
           />
         </div>
       );
@@ -378,7 +380,11 @@ export function InvitationAcceptance() {
               currency={invite.group.currency}
             />
             {invite.group.type === 'wishlist_only' ? (
-              <WishlistOnlyBrowser token={activeToken} currency={invite.group.currency} />
+              <WishlistOnlyBrowser
+                token={activeToken}
+                currency={invite.group.currency}
+                isArchived={invite.group.status === 'archived'}
+              />
             ) : null}
           </>
         ) : null}
@@ -457,7 +463,11 @@ export function InvitationAcceptance() {
                 currency={invite.group.currency}
               />
               {invite.group.type === 'wishlist_only' ? (
-                <WishlistOnlyBrowser token={activeToken} currency={invite.group.currency} />
+                <WishlistOnlyBrowser
+                  token={activeToken}
+                  currency={invite.group.currency}
+                  isArchived={invite.group.status === 'archived'}
+                />
               ) : null}
             </>
           ) : null}
