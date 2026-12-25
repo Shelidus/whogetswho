@@ -357,6 +357,7 @@ test.describe('Phase 5E.3 — Responsive, Wizard, Invitation, Wishlist, Reservat
               ],
             },
           },
+          reelNames: ['Meera', 'Diya', 'Kabir'],
         }),
       });
     });
@@ -466,9 +467,13 @@ test.describe('Phase 5E.3 — Responsive, Wizard, Invitation, Wishlist, Reservat
     await page.getByRole('button', { name: 'Accept invitation' }).click();
     await expect(page.getByRole('heading', { name: "You're in!" })).toBeVisible();
 
-    // Reveal Secret Santa match
-    await page.getByRole('button', { name: 'Reveal my Secret Santa match' }).click();
-    await expect(page.getByRole('heading', { name: 'Diya', exact: true })).toBeVisible();
+    // Draw a Name vertical spinning meter -> celebratory reveal
+    await page.getByRole('button', { name: 'Draw a Name' }).click();
+    await expect(page.getByTestId('draw-name-spinner')).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Diya', exact: true })).toBeVisible({
+      timeout: 6000,
+    });
+    await expect(page.getByText('Match revealed')).toBeVisible();
     await expect(page.getByTestId('recipient-wishlist')).toContainText('Ceramic Teapot');
 
     // Reserve & cancel gift

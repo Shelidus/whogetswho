@@ -1,4 +1,5 @@
-import { and, eq } from 'drizzle-orm';
+import { randomInt } from 'node:crypto';
+import { and, eq, ne } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { getDb } from '@/lib/db';
 import { assignments, groups, participants } from '@/lib/db/schema';
@@ -105,6 +106,24 @@ export function createDrizzleRevealStore(db = getDb()): RevealStore {
         }
 
         const isoRevealedAt = effectiveRevealedAt.toISOString();
+        const peerNameRows = await tx
+          .select({ name: participants.name })
+          .from(participants)
+          .where(
+            and(
+              eq(participants.groupId, group.id),
+              eq(participants.participatesInDraw, true),
+              ne(participants.id, participant.id),
+            ),
+          );
+        const reelNames = peerNameRows.map((row) => row.name);
+        for (let i = reelNames.length - 1; i > 0; i -= 1) {
+          const j = randomInt(0, i + 1);
+          const tmp = reelNames[i]!;
+          reelNames[i] = reelNames[j]!;
+          reelNames[j] = tmp;
+        }
+
         const wishlist = await loadGiverWishlistProjectionInTx(
           tx,
           {
@@ -125,6 +144,7 @@ export function createDrizzleRevealStore(db = getDb()): RevealStore {
               name: recipient.recipientName,
               wishlist,
             },
+            reelNames,
           },
         };
       });

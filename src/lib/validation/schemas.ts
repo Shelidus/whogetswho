@@ -829,6 +829,7 @@ export const assignmentRevealResponseSchema = z
         wishlist: giverWishlistProjectionSchema,
       })
       .strict(),
+    reelNames: z.array(z.string()).optional(),
   })
   .strict();
 

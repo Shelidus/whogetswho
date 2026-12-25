@@ -1,9 +1,10 @@
 'use client';
 
-import { AlertTriangle, Check, Gift, Mail, RefreshCw, ShieldCheck } from 'lucide-react';
+import { AlertTriangle, Check, Gift, Mail, RefreshCw, ShieldCheck, Sparkles } from 'lucide-react';
 import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppHeader } from '@/components/app-header';
+import { DrawNameSpinner } from '@/components/invitations/draw-name-spinner';
 import {
   OwnWishlistSection,
   RecipientWishlistView,
@@ -91,6 +92,7 @@ export function InvitationAcceptance() {
   const [acceptError, setAcceptError] = useState<string | null>(null);
   const [revealing, setRevealing] = useState(false);
   const [revealError, setRevealError] = useState<string | null>(null);
+  const [spinningReveal, setSpinningReveal] = useState(false);
   const [activeToken, setActiveToken] = useState<string | null>(null);
   const [revealed, setRevealed] = useState<AssignmentRevealResponse | null>(null);
 
@@ -99,6 +101,7 @@ export function InvitationAcceptance() {
     if (!rawToken) {
       setInvite(null);
       setLoadError(null);
+      setSpinningReveal(false);
       setPhase('invalid');
       return;
     }
@@ -106,6 +109,7 @@ export function InvitationAcceptance() {
     setLoadError(null);
     setAcceptError(null);
     setRevealError(null);
+    setSpinningReveal(false);
     setRevealed(null);
     try {
       const data = await requestJson<InvitationResolveResponse>('/api/invitation/resolve', {
@@ -191,6 +195,7 @@ export function InvitationAcceptance() {
   async function handleReveal() {
     const token = tokenRef.current;
     if (!token || revealing) return;
+    const shouldAnimateSpin = invite?.participant.inviteStatus === 'joined';
     setRevealing(true);
     setRevealError(null);
     try {
@@ -199,6 +204,7 @@ export function InvitationAcceptance() {
         body: JSON.stringify({ token }),
       });
       setRevealed(data);
+      setSpinningReveal(shouldAnimateSpin);
       setInvite((current) =>
         current
           ? {
@@ -253,10 +259,26 @@ export function InvitationAcceptance() {
         </div>
       );
     }
+    if (revealed && spinningReveal) {
+      return (
+        <DrawNameSpinner
+          recipientName={revealed.recipient.name}
+          reelNames={revealed.reelNames}
+          onComplete={() => setSpinningReveal(false)}
+        />
+      );
+    }
     if (revealed) {
       const revealedTime = formatDateTimeLabel(revealed.revealedAt);
       return (
-        <div className="invite-reveal-box invite-reveal-result" role="region" aria-live="polite">
+        <div
+          className="invite-reveal-box invite-reveal-result invite-celebrate"
+          role="region"
+          aria-live="polite"
+        >
+          <span className="invite-celebrate-badge" aria-hidden="true">
+            <Sparkles size={15} /> Match revealed
+          </span>
           <span className="app-kicker">Your Secret Santa match</span>
           <h2 className="invite-reveal-name">{revealed.recipient.name}</h2>
           {revealedTime ? (
@@ -272,10 +294,8 @@ export function InvitationAcceptance() {
       );
     }
 
-    const buttonLabel =
-      participant.inviteStatus === 'opened_reveal'
-        ? 'View my Secret Santa match'
-        : 'Reveal my Secret Santa match';
+    const isFirstReveal = participant.inviteStatus === 'joined';
+    const buttonLabel = isFirstReveal ? 'Draw a Name' : 'View my Secret Santa match';
 
     return (
       <div className="invite-reveal-box">
@@ -291,7 +311,7 @@ export function InvitationAcceptance() {
           disabled={revealing}
         >
           <Gift size={16} aria-hidden="true" />
-          {revealing ? 'Revealing match…' : buttonLabel}
+          {revealing ? (isFirstReveal ? 'Drawing a name…' : 'Loading match…') : buttonLabel}
         </button>
       </div>
     );
