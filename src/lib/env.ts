@@ -47,11 +47,13 @@ const envSchema = z.object({
   SESSION_SECRET: z.string().min(32, 'SESSION_SECRET must be at least 32 characters'),
   OTP_SECRET: z.string().min(32, 'OTP_SECRET must be at least 32 characters'),
   INVITE_TOKEN_SECRET: z.string().min(32, 'INVITE_TOKEN_SECRET must be at least 32 characters'),
-  EMAIL_PROVIDER: z.enum(['console', 'mailpit', 'resend']).default('console'),
+  EMAIL_PROVIDER: z.enum(['console', 'mailpit', 'resend', 'mailjet']).default('console'),
   EMAIL_FROM: z.string().min(3).default('Secret Santa <noreply@example.com>'),
   MAILPIT_HOST: z.string().default('127.0.0.1'),
   MAILPIT_PORT: z.coerce.number().int().positive().default(1025),
   RESEND_API_KEY: z.string().optional().default(''),
+  MAILJET_API_KEY: z.string().optional().default(''),
+  MAILJET_SECRET_KEY: z.string().optional().default(''),
   LOG_LEVEL: z.enum(['debug', 'info', 'warn', 'error']).default('info'),
 });
 
@@ -60,16 +62,25 @@ export type ServerEnv = z.infer<typeof envSchema>;
 /**
  * Mail transport policy shared by environment validation and provider
  * selection. The console adapter is a local convenience only; production and
- * other externally visible deployments must use Mailpit or Resend.
+ * other externally visible deployments must use Mailpit, Resend, or Mailjet.
  */
 export function assertMailProviderPolicy(
-  config: Pick<ServerEnv, 'NODE_ENV' | 'EMAIL_PROVIDER' | 'RESEND_API_KEY'>,
+  config: Pick<ServerEnv, 'NODE_ENV' | 'EMAIL_PROVIDER' | 'RESEND_API_KEY'> &
+    Partial<Pick<ServerEnv, 'MAILJET_API_KEY' | 'MAILJET_SECRET_KEY'>>,
 ): void {
   if (config.NODE_ENV === 'production' && config.EMAIL_PROVIDER === 'console') {
     throw new Error('EMAIL_PROVIDER="console" is not allowed in production.');
   }
   if (config.EMAIL_PROVIDER === 'resend' && !config.RESEND_API_KEY) {
     throw new Error('RESEND_API_KEY is required when EMAIL_PROVIDER="resend"');
+  }
+  if (
+    config.EMAIL_PROVIDER === 'mailjet' &&
+    (!config.MAILJET_API_KEY || !config.MAILJET_SECRET_KEY)
+  ) {
+    throw new Error(
+      'MAILJET_API_KEY and MAILJET_SECRET_KEY are required when EMAIL_PROVIDER="mailjet"',
+    );
   }
 }
 

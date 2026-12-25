@@ -15,9 +15,11 @@ Configure these in `.env.local` for local development or in Vercel Project Setti
 | `SESSION_SECRET` | 32+ char hex/random secret | Used for HMAC-SHA256 session token hashing. |
 | `OTP_SECRET` | 32+ char hex/random secret | Used for HMAC-SHA256 6-digit OTP challenge hashing. |
 | `INVITE_TOKEN_SECRET` | 32+ char hex/random secret | Used for HMAC-SHA256 capability invite & open-join token hashing. |
-| `EMAIL_PROVIDER` | `console` \| `mailpit` \| `resend` | Must be `resend` (or `mailpit` in non-prod); `console` is **blocked** when `NODE_ENV="production"`. |
-| `EMAIL_FROM` | Sender address header | Verified domain sender when using Resend. |
-| `RESEND_API_KEY` | Resend REST API key | Required when `EMAIL_PROVIDER="resend"`. |
+| `EMAIL_PROVIDER` | `console` \| `mailpit` \| `mailjet` \| `resend` | Must be `mailjet` (active production provider) or `resend`; `console` is **blocked** when `NODE_ENV="production"`. |
+| `EMAIL_FROM` | Sender address header | Verified domain sender (e.g. `WhoGetsWho <no-reply@whogetswho.dpdns.org>`). |
+| `MAILJET_API_KEY` | Mailjet Send API v3.1 key | Required when `EMAIL_PROVIDER="mailjet"`. |
+| `MAILJET_SECRET_KEY` | Mailjet Send API v3.1 secret | Required when `EMAIL_PROVIDER="mailjet"`. |
+| `RESEND_API_KEY` | Resend REST API key | Optional legacy adapter; required only when `EMAIL_PROVIDER="resend"`. |
 | `TRUSTED_PROXY_HOPS` | Integer `0..10` | Set to `1` behind Vercel's edge proxy so `X-Forwarded-For` IP rate limiting uses the real client IP safely. |
 | `MAILPIT_HOST` / `MAILPIT_PORT` | Local SMTP host/port | Local development only (`127.0.0.1` / `1025`). |
 | `TEST_DATABASE_URL` | Disposable test PostgreSQL URL | **Integration tests only** — must differ from `DATABASE_URL`; remote hosts also require `ALLOW_DISPOSABLE_TEST_DB=1` and an isolated test database name (e.g. `secret_santa_test` / `*_test`). |
@@ -45,7 +47,7 @@ Unit tests (`npm run test`) are 100% independent of PostgreSQL. The real Postgre
 - **Node.js runtime**: `package.json` declares `"engines": { "node": ">=20.9.0" }` (matching Next.js `16.5.3` minimum). In Vercel Project Settings, select **Node.js 22.x LTS** (or `20.x` LTS).
 - **Connection pooling & serverless lifecycle**: `src/lib/db/index.ts` reuses a `globalThis.pgPool` singleton (`max: 5` in production, `idleTimeoutMillis: 30_000`, `connectionTimeoutMillis: 10_000`) compatible with Vercel Fluid Compute / serverless functions, and exports `closeDbPool()` for clean teardown.
 - **Health check**: `GET /api/health` runs `SELECT 1` via `pingDb()`, returns `200 { status: "ok", db: "ok" }` or `503 { status: "degraded", db: "error" }` with `Cache-Control: private, no-store`, and never leaks connection strings or driver errors.
-- **Sensitive-data redaction**: `ConsoleMailProvider`, `ResendMailProvider`, `invite_deliveries`, and API error handlers never log or persist raw OTPs, session tokens, invite tokens, invite URLs, email bodies, or recipient email addresses.
+- **Sensitive-data redaction**: `ConsoleMailProvider`, `MailjetMailProvider`, `ResendMailProvider`, `invite_deliveries`, and API error handlers never log or persist raw OTPs, session tokens, invite tokens, invite URLs, email bodies, or recipient email addresses.
 - **Database indexes**:
   - Verified present in `0000`–`0004`: `assignments_unique_giver`, `assignments_unique_receiver`, `exclusions_unique_pair`, `participants_group_id_id_unique`, `participants_invite_token_hash_unique`, `sessions_token_hash_unique`, `sessions_user_id_idx`, `sessions_expires_at_idx`, `otp_challenges_email_purpose_created_idx`, `invite_deliveries_group_participant_created_idx`.
   - *Scale recommendation (future additive migration)*: as dashboard group counts grow, consider adding a composite index on `groups(organiser_user_id, created_at DESC, id DESC)` to optimize `listOwnedGroups` pagination.

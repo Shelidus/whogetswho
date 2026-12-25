@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-24  
 **Baseline Commit:** `2b76018` (`Complete Phase 5E.4 deployment readiness audit and hardening`)  
-**Target Stack:** Next.js `16.5.3` (App Router), React `19.3.1`, Drizzle ORM `0.45.4`, Neon PostgreSQL, Vercel, Resend  
+**Target Stack:** Next.js `16.5.3` (App Router), React `19.3.1`, Drizzle ORM `0.45.4`, Neon PostgreSQL, Vercel, Mailjet (with legacy Resend adapter retained)
 **Mode:** Read-only preflight plan (no infrastructure created, no migrations applied, no emails sent, no DNS/Vercel settings changed).
 
 ---
@@ -66,21 +66,18 @@
 
 ---
 
-## 4. Production Email Plan (Resend)
+## 4. Production Email Plan (Mailjet)
 
 - **Provider Configuration**:
-  - `EMAIL_PROVIDER="resend"` (`src/lib/env.ts` blocks `"console"` in production).
-  - `ResendMailProvider` (`src/lib/mail/provider.ts:72-120`) uses `https://api.resend.com/emails` with a `10_000 ms` `AbortSignal.timeout` and discards provider error bodies.
+  - `EMAIL_PROVIDER="mailjet"` (`src/lib/env.ts` blocks `"console"` in production; `ResendMailProvider` is retained as an optional legacy adapter).
+  - `MailjetMailProvider` (`src/lib/mail/provider.ts`) uses Mailjet Send API v3.1 (`https://api.mailjet.com/v3.1/send`) with HTTP Basic Auth (`MAILJET_API_KEY:MAILJET_SECRET_KEY`), a `10_000 ms` `AbortSignal.timeout`, and discards provider error bodies.
 - **Sender Domain & DNS Records**:
-  - Add your sending domain (or subdomain, e.g., `mail.your-domain.com`) in Resend → *Domains*.
-  - Publish the DNS records provided by Resend:
-    - **DKIM**: Resend-provided `TXT` / `CNAME` records.
-    - **SPF**: `TXT` record authorizing Resend (`include:amazonses.com` / Resend's return-path `MX`+`TXT`).
-    - **DMARC**: Recommended `TXT` at `_dmarc.<domain>` (e.g., `v=DMARC1; p=quarantine; rua=mailto:...`).
+  - Confirmed active domain: `whogetswho.dpdns.org` with active Mailjet sender `no-reply@whogetswho.dpdns.org`.
+  - Ensure SPF, DKIM, and DMARC DNS records remain active for `whogetswho.dpdns.org`.
 - **`EMAIL_FROM`**:
-  - Must use your verified domain (e.g., `MerryMeet <noreply@your-domain.com>`). `assertProductionConfigPolicy` (`src/lib/env.ts:80-107`) rejects `@example.com` in production.
+  - Set to `WhoGetsWho <no-reply@whogetswho.dpdns.org>` (or `no-reply@whogetswho.dpdns.org`). `assertProductionConfigPolicy` (`src/lib/env.ts`) rejects `@example.com` in production.
 - **Safe Production Email Testing Procedure**:
-  - Only after domain verification shows **Verified** in Resend, test with a single controlled OTP sign-in to an operator-owned inbox and one controlled group invite to a second operator-owned inbox; inspect Resend delivery logs (never log raw tokens/OTPs).
+  - After deploying the Mailjet-enabled build and setting Vercel env vars, test with a single controlled OTP sign-in to an operator-owned inbox and one controlled group invite to a second operator-owned inbox; inspect Mailjet delivery logs (never log raw tokens/OTPs).
 
 ---
 
@@ -93,9 +90,11 @@
 | `SESSION_SECRET` | HMAC-SHA256 key for `ss_session` cookie | **Required** | Production | `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"` |
 | `OTP_SECRET` | HMAC-SHA256 key for 6-digit OTP challenges | **Required** | Production | Separate 32-byte random hex secret (same command, distinct value) |
 | `INVITE_TOKEN_SECRET` | HMAC-SHA256 key for `/i#<token>` links | **Required** | Production | Separate 32-byte random hex secret (same command, distinct value) |
-| `EMAIL_PROVIDER` | Selects production mail transport | **Required** | Production | Set literal `resend` |
-| `EMAIL_FROM` | Verified `From` header for OTP & invites | **Required** | Production | Operator verified Resend domain address (`Name <noreply@domain>`) |
-| `RESEND_API_KEY` | Resend REST API authentication | **Required** | Production | Resend Dashboard → API Keys (Sending access) |
+| `EMAIL_PROVIDER` | Selects production mail transport | **Required** | Production | Set literal `mailjet` |
+| `EMAIL_FROM` | Verified `From` header for OTP & invites | **Required** | Production | `WhoGetsWho <no-reply@whogetswho.dpdns.org>` |
+| `MAILJET_API_KEY` | Mailjet Send API v3.1 API key | **Required** | Production | Mailjet Dashboard → API Key Management |
+| `MAILJET_SECRET_KEY` | Mailjet Send API v3.1 secret key | **Required** | Production | Mailjet Dashboard → API Key Management |
+| `RESEND_API_KEY` | Legacy Resend REST API authentication | **Optional** | Omit unless `resend` | Omit when `EMAIL_PROVIDER="mailjet"` |
 | `TRUSTED_PROXY_HOPS` | Trusted proxy count for `X-Forwarded-For` | **Recommended** | Production | Set `1` for Vercel edge proxy |
 | `LOG_LEVEL` | Application log verbosity | **Optional** | Production | Set `info` or `warn` |
 | `MAILPIT_HOST` / `MAILPIT_PORT` | Local SMTP test server | **Dev-only** | Local only | Omit in Vercel |

@@ -8,7 +8,7 @@ export interface EmailMessage {
   html: string;
 }
 
-export type MailProviderName = 'console' | 'mailpit' | 'resend';
+export type MailProviderName = 'console' | 'mailpit' | 'resend' | 'mailjet';
 
 export interface SendEmailResult {
   id: string;
@@ -131,10 +131,133 @@ export class ResendMailProvider implements MailProvider {
   }
 }
 
+export const MAILJET_REQUEST_TIMEOUT_MS = 10_000;
+
+function parseMailjetFrom(from: string): { Email: string; Name?: string } {
+  const trimmed = from.trim();
+  const match = /^(.+?)\s*<([^<>]+)>$/.exec(trimmed);
+  const rawName = match?.[1];
+  const rawEmail = match?.[2];
+  if (!rawName || !rawEmail) {
+    return { Email: trimmed };
+  }
+  const name = rawName
+    .trim()
+    .replace(/^"(.*)"$/, '$1')
+    .trim();
+  const email = rawEmail.trim();
+  return name ? { Email: email, Name: name } : { Email: email };
+}
+
+/**
+ * Production Mailjet adapter via Send API v3.1 (zero SDK dependency).
+ */
+export class MailjetMailProvider implements MailProvider {
+  constructor(
+    private readonly config: {
+      apiKey: string;
+      secretKey: string;
+      from: string;
+      timeoutMs?: number;
+    },
+  ) {}
+
+  async send(message: EmailMessage): Promise<SendEmailResult> {
+    const timeoutMs = this.config.timeoutMs ?? MAILJET_REQUEST_TIMEOUT_MS;
+    const credentials = Buffer.from(
+      `${this.config.apiKey}:${this.config.secretKey}`,
+      'utf8',
+    ).toString('base64');
+
+    let res: Response;
+    try {
+      res = await fetch('https://api.mailjet.com/v3.1/send', {
+        method: 'POST',
+        headers: {
+          Authorization: `Basic ${credentials}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          Messages: [
+            {
+              From: parseMailjetFrom(this.config.from),
+              To: [{ Email: message.to }],
+              Subject: message.subject,
+              TextPart: message.text,
+              HTMLPart: message.html,
+            },
+          ],
+        }),
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+    } catch (error) {
+      if (
+        error instanceof Error &&
+        (error.name === 'TimeoutError' || error.name === 'AbortError')
+      ) {
+        throw new Error('Mailjet API request timed out.');
+      }
+      throw new Error('Mailjet API request failed.');
+    }
+
+    if (!res.ok) {
+      // Never include provider response bodies: they can echo recipient
+      // addresses, message content, or request details.
+      void res.body?.cancel().catch(() => undefined);
+      throw new Error(`Mailjet API error (${res.status})`);
+    }
+
+    type MailjetResponse = {
+      Messages?: Array<{
+        Status?: unknown;
+        To?: Array<{
+          MessageUUID?: unknown;
+          MessageID?: unknown;
+        }>;
+      }>;
+    };
+
+    let data: MailjetResponse | null = null;
+    try {
+      data = (await res.json()) as MailjetResponse;
+    } catch {
+      data = null;
+    }
+
+    const firstMessage = Array.isArray(data?.Messages) ? data.Messages[0] : null;
+    if (!firstMessage || firstMessage.Status !== 'success') {
+      throw new Error('Mailjet API returned an invalid response.');
+    }
+
+    const firstRecipient = Array.isArray(firstMessage.To) ? firstMessage.To[0] : null;
+    const rawUuid = firstRecipient?.MessageUUID;
+    const rawId = firstRecipient?.MessageID;
+    const id =
+      typeof rawUuid === 'string' && rawUuid.length > 0
+        ? rawUuid
+        : typeof rawId === 'number' && Number.isFinite(rawId)
+          ? String(rawId)
+          : typeof rawId === 'string' && rawId.length > 0
+            ? rawId
+            : null;
+
+    if (!id) {
+      throw new Error('Mailjet API returned an invalid response.');
+    }
+    return { id, provider: 'mailjet' };
+  }
+}
+
 export function getMailProvider(): MailProvider {
   const env = getEnv();
   assertMailProviderPolicy(env);
   switch (env.EMAIL_PROVIDER) {
+    case 'mailjet':
+      return new MailjetMailProvider({
+        apiKey: env.MAILJET_API_KEY,
+        secretKey: env.MAILJET_SECRET_KEY,
+        from: env.EMAIL_FROM,
+      });
     case 'resend':
       return new ResendMailProvider({
         apiKey: env.RESEND_API_KEY,

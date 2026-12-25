@@ -1,7 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { assertMailProviderPolicy, assertProductionConfigPolicy } from '@/lib/env';
 import { buildInviteEmail, buildOtpEmail } from '@/lib/mail/templates';
-import { ConsoleMailProvider, ResendMailProvider, type EmailMessage } from '@/lib/mail/provider';
+import {
+  ConsoleMailProvider,
+  MailjetMailProvider,
+  ResendMailProvider,
+  type EmailMessage,
+} from '@/lib/mail/provider';
 
 const ORIGINAL_ENV = { ...process.env };
 
@@ -40,9 +45,19 @@ describe('mail provider policy', () => {
         RESEND_API_KEY: 're_test_key',
       }),
     ).not.toThrow();
+
+    expect(() =>
+      assertMailProviderPolicy({
+        NODE_ENV: 'production',
+        EMAIL_PROVIDER: 'mailjet',
+        RESEND_API_KEY: '',
+        MAILJET_API_KEY: 'mj_key',
+        MAILJET_SECRET_KEY: 'mj_secret',
+      }),
+    ).not.toThrow();
   });
 
-  it('allows console locally in development/test and requires a Resend API key', () => {
+  it('allows console locally in development/test and requires provider credentials', () => {
     expect(() =>
       assertMailProviderPolicy({
         NODE_ENV: 'development',
@@ -64,6 +79,26 @@ describe('mail provider policy', () => {
         RESEND_API_KEY: '',
       }),
     ).toThrow(/RESEND_API_KEY/);
+
+    expect(() =>
+      assertMailProviderPolicy({
+        NODE_ENV: 'development',
+        EMAIL_PROVIDER: 'mailjet',
+        RESEND_API_KEY: '',
+        MAILJET_API_KEY: 'mj_key',
+        MAILJET_SECRET_KEY: '',
+      }),
+    ).toThrow(/MAILJET_API_KEY and MAILJET_SECRET_KEY/);
+
+    expect(() =>
+      assertMailProviderPolicy({
+        NODE_ENV: 'development',
+        EMAIL_PROVIDER: 'mailjet',
+        RESEND_API_KEY: '',
+        MAILJET_API_KEY: '',
+        MAILJET_SECRET_KEY: 'mj_secret',
+      }),
+    ).toThrow(/MAILJET_API_KEY and MAILJET_SECRET_KEY/);
   });
 
   it('enforces the policy when selecting a provider via getEnv/getMailProvider', async () => {
@@ -88,6 +123,17 @@ describe('mail provider policy', () => {
     expect(() => freshEnv.getEnv()).not.toThrow();
     const freshProvider = await import('@/lib/mail/provider');
     expect(freshProvider.getMailProvider()).toBeInstanceOf(freshProvider.ResendMailProvider);
+
+    vi.stubEnv('EMAIL_PROVIDER', 'mailjet');
+    vi.stubEnv('EMAIL_FROM', 'WhoGetsWho <no-reply@whogetswho.dpdns.org>');
+    vi.stubEnv('RESEND_API_KEY', '');
+    vi.stubEnv('MAILJET_API_KEY', 'mj_test_key');
+    vi.stubEnv('MAILJET_SECRET_KEY', 'mj_test_secret');
+    vi.resetModules();
+    const mailjetEnv = await import('@/lib/env');
+    expect(() => mailjetEnv.getEnv()).not.toThrow();
+    const mailjetProvider = await import('@/lib/mail/provider');
+    expect(mailjetProvider.getMailProvider()).toBeInstanceOf(mailjetProvider.MailjetMailProvider);
     vi.resetModules();
   });
 
@@ -268,6 +314,216 @@ describe('ResendMailProvider error sanitization', () => {
     await expect(
       provider.send({ to: 'p@example.com', subject: 'x', text: 'x', html: 'x' }),
     ).rejects.toThrow('Resend API returned an invalid response.');
+  });
+});
+
+describe('MailjetMailProvider', () => {
+  it('sends via Mailjet Send API v3.1 with Basic Auth, formatted sender, and returns message UUID', async () => {
+    const fetchMock = vi.fn(async () => {
+      return new Response(
+        JSON.stringify({
+          Messages: [
+            {
+              Status: 'success',
+              To: [
+                {
+                  Email: 'participant@example.com',
+                  MessageUUID: 'mj-uuid-123',
+                  MessageID: 987654321,
+                },
+              ],
+            },
+          ],
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      );
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const provider = new MailjetMailProvider({
+      apiKey: 'mj_key_test',
+      secretKey: 'mj_secret_test',
+      from: 'WhoGetsWho <no-reply@whogetswho.dpdns.org>',
+    });
+
+    const otpMsg = buildOtpEmail({
+      to: 'participant@example.com',
+      code: '123456',
+      purpose: 'create_group',
+      expiresInMinutes: 10,
+    });
+    const result = await provider.send(otpMsg);
+
+    expect(result).toEqual({ id: 'mj-uuid-123', provider: 'mailjet' });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe('https://api.mailjet.com/v3.1/send');
+    expect(init.method).toBe('POST');
+    const headers = init.headers as Record<string, string>;
+    expect(headers.Authorization).toBe(
+      `Basic ${Buffer.from('mj_key_test:mj_secret_test', 'utf8').toString('base64')}`,
+    );
+    expect(headers['Content-Type']).toBe('application/json');
+    expect(init.signal).toBeInstanceOf(AbortSignal);
+
+    const sentBody = JSON.parse(String(init.body));
+    expect(sentBody).toEqual({
+      Messages: [
+        {
+          From: {
+            Email: 'no-reply@whogetswho.dpdns.org',
+            Name: 'WhoGetsWho',
+          },
+          To: [{ Email: 'participant@example.com' }],
+          Subject: otpMsg.subject,
+          TextPart: otpMsg.text,
+          HTMLPart: otpMsg.html,
+        },
+      ],
+    });
+  });
+
+  it('supports plain email sender addresses and invitation emails with numeric MessageID fallback', async () => {
+    const fetchMock = vi.fn(async () => {
+      return new Response(
+        JSON.stringify({
+          Messages: [
+            {
+              Status: 'success',
+              To: [{ MessageID: 1152921504606847000 }],
+            },
+          ],
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      );
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const provider = new MailjetMailProvider({
+      apiKey: 'mj_key_test',
+      secretKey: 'mj_secret_test',
+      from: 'no-reply@whogetswho.dpdns.org',
+    });
+
+    const inviteMsg = buildInviteEmail({
+      to: 'sam@example.com',
+      participantName: 'Sam',
+      groupTitle: 'Office Gift Swap',
+      occasion: 'Holiday',
+      eventDate: '2026-12-25',
+      inviteUrl: 'https://whogetswho.dpdns.org/i#' + 'A'.repeat(43),
+    });
+
+    const result = await provider.send(inviteMsg);
+    expect(result).toEqual({ id: '1152921504606847000', provider: 'mailjet' });
+
+    const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    const sentBody = JSON.parse(String(init.body));
+    expect(sentBody.Messages[0].From).toEqual({ Email: 'no-reply@whogetswho.dpdns.org' });
+  });
+
+  it('handles Mailjet timeouts and network errors without exposing credentials or recipients', async () => {
+    const timeoutErr = new Error('Timed out for mj_secret_test participant@example.com');
+    timeoutErr.name = 'TimeoutError';
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        throw timeoutErr;
+      }),
+    );
+
+    const provider = new MailjetMailProvider({
+      apiKey: 'mj_key_test',
+      secretKey: 'mj_secret_test',
+      from: 'no-reply@whogetswho.dpdns.org',
+      timeoutMs: 2500,
+    });
+
+    await expect(
+      provider.send({
+        to: 'participant@example.com',
+        subject: 'OTP',
+        text: '123456',
+        html: '<p>123456</p>',
+      }),
+    ).rejects.toThrow('Mailjet API request timed out.');
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        throw new Error('ECONNREFUSED mj_secret_test participant@example.com');
+      }),
+    );
+
+    await expect(
+      provider.send({
+        to: 'participant@example.com',
+        subject: 'OTP',
+        text: '123456',
+        html: '<p>123456</p>',
+      }),
+    ).rejects.toThrow('Mailjet API request failed.');
+  });
+
+  it('discards Mailjet error bodies and rejects malformed or non-success payloads', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        async () =>
+          new Response(
+            JSON.stringify({
+              ErrorMessage: 'Bad key mj_secret_test for participant@example.com',
+            }),
+            { status: 401, headers: { 'content-type': 'application/json' } },
+          ),
+      ),
+    );
+
+    const provider = new MailjetMailProvider({
+      apiKey: 'mj_key_test',
+      secretKey: 'mj_secret_test',
+      from: 'no-reply@whogetswho.dpdns.org',
+    });
+
+    let thrown: unknown;
+    try {
+      await provider.send({
+        to: 'participant@example.com',
+        subject: 'OTP',
+        text: 'body',
+        html: '<p>body</p>',
+      });
+    } catch (error) {
+      thrown = error;
+    }
+
+    expect(thrown).toBeInstanceOf(Error);
+    const message = String((thrown as Error).message);
+    expect(message).toBe('Mailjet API error (401)');
+    expect(message).not.toContain('mj_secret_test');
+    expect(message).not.toContain('participant@example.com');
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response('not-json', { status: 200 })),
+    );
+    await expect(
+      provider.send({ to: 'p@example.com', subject: 'x', text: 'x', html: 'x' }),
+    ).rejects.toThrow('Mailjet API returned an invalid response.');
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        async () =>
+          new Response(
+            JSON.stringify({ Messages: [{ Status: 'error', Errors: [{ ErrorMessage: 'leak' }] }] }),
+            { status: 200 },
+          ),
+      ),
+    );
+    await expect(
+      provider.send({ to: 'p@example.com', subject: 'x', text: 'x', html: 'x' }),
+    ).rejects.toThrow('Mailjet API returned an invalid response.');
   });
 });
 
