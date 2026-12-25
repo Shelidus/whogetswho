@@ -243,6 +243,14 @@ test.describe('Phase 5E.3 — Responsive, Wizard, Invitation, Wishlist, Reservat
     await page.getByRole('button', { name: 'Create celebration' }).click();
     await expect(page.getByRole('heading', { name: 'One-time invitation links' })).toBeVisible();
     await expect(page.getByText('http://localhost:3000/i#tok1')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Continue' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Back' })).toHaveCount(0);
+    const openConsoleLink = page.getByRole('link', { name: 'Open group console' });
+    await expect(openConsoleLink).toBeVisible();
+    await expect(openConsoleLink).toHaveAttribute('href', `/groups/${SAMPLE_GROUP_ID}`);
+    const dashboardLink = page.getByRole('link', { name: 'Go to dashboard' });
+    await expect(dashboardLink).toBeVisible();
+    await expect(dashboardLink).toHaveAttribute('href', '/dashboard');
     expect(completionCalls).toBe(1);
     expect(consoleErrors).toEqual([]);
     expect(pageErrors).toEqual([]);

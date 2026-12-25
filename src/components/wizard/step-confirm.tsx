@@ -1,6 +1,7 @@
 'use client';
 
-import { Check, MailCheck, Pencil, ShieldCheck } from 'lucide-react';
+import { ArrowRight, Check, MailCheck, Pencil, ShieldCheck } from 'lucide-react';
+import Link from 'next/link';
 import { OTP_LENGTH } from '@/lib/validation/schemas';
 import { formatInrMinor, formatIsoDateLong } from '@/lib/wizard/catalog';
 import { buildWizardReview } from '@/lib/wizard/review';
@@ -157,6 +158,15 @@ export function StepConfirm({
             </ul>
           </div>
         </section>
+
+        <div className="verification-actions completion-actions">
+          <Link href={`/groups/${group.id}`} className="button-primary">
+            Open group console <ArrowRight size={16} aria-hidden="true" />
+          </Link>
+          <Link href="/dashboard" className="button-secondary">
+            Go to dashboard
+          </Link>
+        </div>
       </div>
     );
   }

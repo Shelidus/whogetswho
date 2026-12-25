@@ -97,12 +97,16 @@ describe('wizard completion UI guards', () => {
     }
   });
 
-  it('renders the terminal completion screen with a draft-cleanup warning', () => {
+  it('renders the terminal completion screen with a draft-cleanup warning and post-creation links', () => {
     const warning = getCompletionDraftWarning('reset');
     expect(warning).toBeTruthy();
     const html = renderConfirm({ completion: true, warning: warning ?? undefined });
     expect(html).toContain('Your celebration is ready');
     expect(html).toContain('One-time invitation links');
+    expect(html).toContain(`href="/groups/${COMPLETION.group.id}"`);
+    expect(html).toContain('Open group console');
+    expect(html).toContain('href="/dashboard"');
+    expect(html).toContain('Go to dashboard');
     expect(html).toContain('role="alert"');
     expect(html).toContain(warning!);
   });

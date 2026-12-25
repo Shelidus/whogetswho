@@ -723,24 +723,26 @@ export function WizardShell() {
               {renderStep()}
             </div>
 
-            <footer className="wizard-actions">
-              <button
-                className="back-button"
-                type="button"
-                onClick={goBack}
-                disabled={controlsLocked || displayedStep === 0}
-              >
-                <ArrowLeft size={17} aria-hidden="true" /> Back
-              </button>
-              <button
-                className="continue-button"
-                type="button"
-                onClick={goContinue}
-                disabled={controlsLocked || displayedStep === WIZARD_STEPS.length - 1}
-              >
-                Continue <ArrowRight size={17} aria-hidden="true" />
-              </button>
-            </footer>
+            {!completed ? (
+              <footer className="wizard-actions">
+                <button
+                  className="back-button"
+                  type="button"
+                  onClick={goBack}
+                  disabled={controlsLocked || displayedStep === 0}
+                >
+                  <ArrowLeft size={17} aria-hidden="true" /> Back
+                </button>
+                <button
+                  className="continue-button"
+                  type="button"
+                  onClick={goContinue}
+                  disabled={controlsLocked || displayedStep === WIZARD_STEPS.length - 1}
+                >
+                  Continue <ArrowRight size={17} aria-hidden="true" />
+                </button>
+              </footer>
+            ) : null}
             <div className="mobile-step-note" aria-hidden="true">
               Step {progressLabel} · {step.title}
             </div>
